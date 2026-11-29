@@ -4362,7 +4362,7 @@ const processCommands = async (msg: OmitPartialGroupDMChannel<Message<boolean>>)
             const potentialMagicWordRecipients = state.getPotentialMagicWordRecipients();
             msg.reply(state.getOrderedPlayers()
                 .map((key) => {
-                    const gamePoints = (state.hasGame() && state.getGame().hasPlayer(key)) ? `${state.getGame().getPoints(key)}/` : '';
+                    const gamePoints = (state.hasGame() && state.getGame().hasPlayer(key)) ? `${state.getGame().getPlayerOrderingDetailsString(key)}/` : '';
                     return `- <@${key}>: **${gamePoints}${state.getPlayerPoints(key)}**`
                         + ((state.isPlayerInGame(key) || state.isCasualSeason()) ? '' : ' _(NEW)_')
                         + (state.getPlayerDaysSinceLGM(key) ? ` ${state.getPlayerDaysSinceLGM(key)}d` : '')

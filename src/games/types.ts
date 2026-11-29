@@ -27,7 +27,11 @@ export interface MazePlayerState {
      * Integer value representing the rank of this player.
      * Each player should have a unique value, and all values should be consecutive beginning at 1.
      */
-    rank: number,
+    // rank: number,
+    /**
+     * The approximate remaining cost to reach the goal from the player's current position.
+     */
+    costToGoal: number,
     displayName: string,
     points: number,
     multiplier?: number,

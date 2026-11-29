@@ -154,6 +154,14 @@ export default abstract class AbstractGame<T extends GameState> {
     abstract getPlayers(): Snowflake[]
     abstract getOrderedPlayers(): Snowflake[]
 
+    /**
+     * Creates a short string representing the player's status in the game as it related to ordering.
+     * For basic games, this would just be the player's points (only thing considered in ranking).
+     */
+    getPlayerOrderingDetailsString(userId: Snowflake): string {
+        return this.getPoints(userId).toString();
+    }
+
     getPlayersBehindPlayer(userId: Snowflake): Snowflake[] {
         const orderedPlayers = this.getOrderedPlayers();
         const index = orderedPlayers.indexOf(userId);

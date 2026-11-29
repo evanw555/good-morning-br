@@ -1,6 +1,6 @@
 import canvas, { Canvas, CanvasRenderingContext2D, Image, createCanvas } from 'canvas';
 import { AttachmentBuilder, GuildMember, MessageFlags, Snowflake } from 'discord.js';
-import { getRankString, getNumberBetween, naturalJoin, randInt, shuffle, toLetterId, fromLetterId, AStarPathFinder, shuffleWithDependencies, toFixed, collapseRedundantStrings, chance, randChoice, findCycle, s } from 'evanw555.js';
+import { getRankString, getNumberBetween, naturalJoin, randInt, shuffle, toLetterId, fromLetterId, AStarPathFinder, shuffleWithDependencies, toFixed, collapseRedundantStrings, chance, randChoice, findCycle, s, getSortedKeys } from 'evanw555.js';
 import { getTextLabel, toCircle, withDropShadow, withOutline } from "node-canvas-utils";
 import { DecisionProcessingResult, GamePlayerAddition, MessengerManifest, MessengerPayload, PrizeType } from "../types";
 import AbstractGame from "./abstract-game";
@@ -91,12 +91,17 @@ export default class MazeGame extends AbstractGame<MazeGameState> {
     constructor(state: MazeGameState) {
         super(state);
         // TODO: Temp logic to remove removed properties
-        if (state.players) {
-            for (const userId of Object.keys(state.players)) {
-                if ('avatarUrl' in state.players[userId]) {
-                    delete state.players[userId]['avatarUrl'];
-                }
+        for (const userId of this.getPlayers()) {
+            // Delete rank
+            if ('rank' in state.players[userId]) {
+                delete state.players[userId]['rank'];
             }
+            // Set dummy cost-to-goal
+            if (state.players[userId].costToGoal === undefined) {
+                state.players[userId].costToGoal = Number.MAX_SAFE_INTEGER;
+            }
+            // Refresh all cost-to-goal values
+            this.refreshPlayerCostsToGoal();
         }
     }
 
@@ -218,7 +223,7 @@ export default class MazeGame extends AbstractGame<MazeGameState> {
             return 1;
         }
 
-        // Assume the unfinished player with the best rank has the lowest cost to goal
+        // Assume the unfinished player with the best rank has the lowest points-to-win
         const leadingUserId: Snowflake = this.getOrderedUnfinishedPlayers()[0];
         if (!leadingUserId) {
             return 0;
@@ -226,9 +231,9 @@ export default class MazeGame extends AbstractGame<MazeGameState> {
 
         // TODO: Should we store the "spawn" point in the state rather than assuming?
         const spawnCost: number = this.approximateCostToGoal(0, 0);
-        const lowestCost: number = this.approximateCostToGoalForPlayer(leadingUserId);
+        const lowestPointsToWin: number = this.getPlayerPointsToWin(leadingUserId);
 
-        return 1 - (lowestCost / spawnCost);
+        return 1 - (lowestPointsToWin / spawnCost);
     }
 
     /**
@@ -239,7 +244,20 @@ export default class MazeGame extends AbstractGame<MazeGameState> {
     }
 
     getOrderedPlayers(): Snowflake[] {
-        return this.getPlayers().sort((x, y) => this.state.players[x].rank - this.state.players[y].rank);
+        return getSortedKeys(this.getPlayers(), [
+            // First, sort by the player's estimated "points-to-win", ascending.
+            // This value is the estimated cost-to-goal minus how many points are saved up.
+            // e.g. if the player is 10 steps away from the goal with 9 points, they are effectively 1 point away from the goal.
+            // The purpose of using this is to make player ordering dynamic throughout the week as players earn points.
+            userId => this.getPlayerPointsToWin(userId),
+            // Break ties with actual cost-to-goal
+            userId => this.getPlayerCachedCostToGoal(userId)
+        ]);
+    }
+
+    override getPlayerOrderingDetailsString(userId: string): string {
+        // Player ordering is only determined by cost-to-goal and points
+        return `(${this.getPlayerCachedCostToGoal(userId)}CTG, $${this.getPoints(userId)})`;
     }
 
     hasPlayer(userId: Snowflake): boolean {
@@ -267,12 +285,12 @@ export default class MazeGame extends AbstractGame<MazeGameState> {
             this.state.players[userId] = {
                 r: spawnR,
                 c: spawnC,
-                rank: this.getNumPlayers() + 1,
+                costToGoal: Number.MAX_SAFE_INTEGER,
                 points: points + lateStarterPoints,
                 displayName
             };
-            // Refresh all player ranks
-            this.refreshPlayerRanks();
+            // Refresh all player cost-to-goal values
+            this.refreshPlayerCostsToGoal();
             // Return log text describing this player being added
             const locationText: string = spawnLocation ? `near **${this.getDisplayName(spawnLocation.userId)}**` : `at \`${MazeGame.getLocationString(spawnR, spawnC)}\``;
             lateAdditions.push(`<@${userId}> ${locationText} with **${lateStarterPoints}** starter points`);
@@ -312,15 +330,21 @@ export default class MazeGame extends AbstractGame<MazeGameState> {
 
     override doesPlayerNeedHandicap(userId: Snowflake): boolean {
         // True if this player is in the bottom half of players and has fewer than 20 points
-        const player = this.state.players[userId];
-        return player && player.rank > Math.floor(this.getNumPlayers() / 2) && player.points < 20;
+        // const player = this.state.players[userId];
+        // return player && player.rank > Math.floor(this.getNumPlayers() / 2) && player.points < 20;
+
+        // True if this player needs above average points-to-win
+        return this.getPlayerPointsToWin(userId) >= getNumberBetween(this.getMinPointsToWin(), this.getMaxPointsToWin(), 0.5);
     }
 
     override doesPlayerNeedNerf(userId: string): boolean {
         // Player needs nerf if we're 20% into the season and player is in the top 3 ranks
-        return (this.getSeasonCompletion() > 0.2 && this.getPlayerRank(userId) <= 3)
-            // OR if the player has over 20 points
-            || this.getPoints(userId) >= 20
+        // return (this.getSeasonCompletion() > 0.2 && this.getPlayerRank(userId) <= 3)
+        //     // OR if the player has over 20 points
+        //     || this.getPoints(userId) >= 20
+
+        // True if this player needs less than p25 points-to-win
+        return this.getPlayerPointsToWin(userId) < getNumberBetween(this.getMinPointsToWin(), this.getMaxPointsToWin(), 0.25);
     }
 
     private async renderMap(options?: { showPlayerDecision?: Snowflake, admin?: boolean }): Promise<Canvas> {
@@ -901,8 +925,8 @@ export default class MazeGame extends AbstractGame<MazeGameState> {
         // Clear all render lines (this is done before each action, but it must be done now so lines don't show up in the decision render)
         this.state.lines = [];
 
-        // Refresh all player ranks
-        this.refreshPlayerRanks();
+        // Refresh all player cost-to-goal computations
+        this.refreshPlayerCostsToGoal();
 
         // If at least player has completed the maze, enable "home stretch" mode
         if (!this.state.homeStretch && this.getNumWinners() > 0) {
@@ -1116,24 +1140,40 @@ export default class MazeGame extends AbstractGame<MazeGameState> {
         return MazeGame.getLocationString(this.state.players[userId].r, this.state.players[userId].c);
     }
 
-    private refreshPlayerRanks(): void {
-        let i = 0;
-        // For each winner (including those beyond the top 3), assign rank based on finish order
-        // TODO: Should we change the winner field to be "finishers" to reduce ambiguity?
-        for (const userId of this.state.winners) {
-            this.state.players[userId].rank = ++i;
-        }
-        // For the remaining players, approximate the cost to goal
-        const remainingPlayers: Snowflake[] = this.getUnfinishedPlayers();
-        const costs: Record<Snowflake, number> = {};
-        for (const userId of remainingPlayers) {
-            costs[userId] = this.approximateCostToGoalForPlayer(userId);
-        }
-        // Sort first based on remaining cost to goal, then break ties using points
-        remainingPlayers.sort((x, y) => (costs[x] - costs[y]) || (this.getPoints(y) - this.getPoints(x)));
-        // Assign rank based on this sorting
-        for (const userId of remainingPlayers) {
-            this.state.players[userId].rank = ++i;
+    // private refreshPlayerRanks(): void {
+    //     let i = 0;
+    //     // For each winner (including those beyond the top 3), assign rank based on finish order
+    //     // TODO: Should we change the winner field to be "finishers" to reduce ambiguity?
+    //     for (const userId of this.state.winners) {
+    //         this.state.players[userId].rank = ++i;
+    //     }
+    //     // For the remaining players, approximate the cost to goal
+    //     const remainingPlayers: Snowflake[] = this.getUnfinishedPlayers();
+    //     const costs: Record<Snowflake, number> = {};
+    //     for (const userId of remainingPlayers) {
+    //         costs[userId] = this.approximateCostToGoalForPlayer(userId);
+    //     }
+    //     // Sort first based on remaining cost to goal, then break ties using points
+    //     remainingPlayers.sort((x, y) => (costs[x] - costs[y]) || (this.getPoints(y) - this.getPoints(x)));
+    //     // Assign rank based on this sorting
+    //     for (const userId of remainingPlayers) {
+    //         this.state.players[userId].rank = ++i;
+    //     }
+    // }
+
+    /**
+     * Refresh the cached "cost to goal" value for each player.
+     * This should be done every time a player is moved or the map is changed.
+     */
+    // TODO: Make this private once we roll it out
+    refreshPlayerCostsToGoal() {
+        for (const userId of this.getPlayers()) {
+            const player = this.state.players[userId];
+            if (player.finished) {
+                player.costToGoal = 0;
+            } else {
+                player.costToGoal = this.approximateCostToGoalForPlayer(userId);
+            }
         }
     }
 
@@ -1148,7 +1188,7 @@ export default class MazeGame extends AbstractGame<MazeGameState> {
      * @returns all unfinished players ordered by rank
      */
     getOrderedUnfinishedPlayers(): Snowflake[] {
-        return this.getOrderedPlayers().filter(userId => !this.state.players[userId].finished);
+        return this.getOrderedPlayers().filter(userId => !this.isPlayerFinished(userId));
     }
 
     getTopUnfinishedPlayer(): Snowflake | undefined {
@@ -1575,7 +1615,7 @@ export default class MazeGame extends AbstractGame<MazeGameState> {
             players[member.id] = {
                 r,
                 c,
-                rank: j + 1,
+                costToGoal: Number.MAX_SAFE_INTEGER,
                 displayName: member.displayName,
                 points: MazeGame.STARTER_POINTS
             };
@@ -1608,7 +1648,7 @@ export default class MazeGame extends AbstractGame<MazeGameState> {
             players,
             lines: []
         });
-        game.refreshPlayerRanks();
+        game.refreshPlayerCostsToGoal();
 
         return game;
     }
@@ -1676,7 +1716,7 @@ export default class MazeGame extends AbstractGame<MazeGameState> {
             players[member.id] = {
                 r,
                 c,
-                rank: j + 1,
+                costToGoal: Number.MAX_SAFE_INTEGER,
                 displayName: member.displayName,
                 points: MazeGame.STARTER_POINTS
             };
@@ -1698,7 +1738,7 @@ export default class MazeGame extends AbstractGame<MazeGameState> {
             players,
             lines: []
         });
-        game.refreshPlayerRanks();
+        game.refreshPlayerCostsToGoal();
 
         return game;
     }
@@ -3193,8 +3233,8 @@ export default class MazeGame extends AbstractGame<MazeGameState> {
         // Turn is over, flush all remaining step statements into the statement log
         flushCollapsableStatements();
 
-        // Refresh all player ranks
-        this.refreshPlayerRanks();
+        // Refresh all player cost-to-goal values
+        this.refreshPlayerCostsToGoal();
 
         // Only continue processing if there are no decisions left
         const continueProcessing: boolean = Object.keys(this.state.decisions).length > 0;
@@ -3282,6 +3322,9 @@ export default class MazeGame extends AbstractGame<MazeGameState> {
         return this.search(from, to, { addedOccupiedTileCost: 1, openings: options?.openings ?? [] }).semanticSteps;
     }
 
+    /**
+     * @returns The number of "steps" from one location to another, using doorways.
+     */
     getNumStepsToLocation(from: MazeLocation, to: MazeLocation): number {
         return this.search(from, to, { useDoorways: true }).steps.length;
     }
@@ -3653,8 +3696,35 @@ export default class MazeGame extends AbstractGame<MazeGameState> {
         return this.state.players[userId]?.finished ?? false;
     }
 
-    getPlayerRank(userId: Snowflake): number {
-        return this.state.players[userId]?.rank ?? Number.MAX_SAFE_INTEGER;
+    // getPlayerRank(userId: Snowflake): number {
+    //     return this.state.players[userId]?.rank ?? Number.MAX_SAFE_INTEGER;
+    // }
+
+    getPlayerCachedCostToGoal(userId: Snowflake): number {
+        return this.state.players[userId]?.costToGoal ?? Number.MAX_SAFE_INTEGER;
+    }
+
+    /**
+     * Gets the estimated "points-to-win" for a player, which is determined as the cost-to-goal
+     * (i.e. steps remaining) minus how many points they actually have.
+     */
+    private getPlayerPointsToWin(userId: Snowflake): number {
+        // Ensure this is never below zero, as a player who "can win" simply needs zero points to win.
+        return Math.max(0, this.getPlayerCachedCostToGoal(userId) - this.getPoints(userId));
+    }
+
+    /**
+     * @returns The lowest points-to-win value of any player
+     */
+    private getMinPointsToWin(): number {
+        return Math.min(Number.MAX_SAFE_INTEGER, ...this.getPlayers().map(id => this.getPlayerPointsToWin(id)));
+    }
+
+    /**
+     * @returns The highest points-to-win value of any player
+     */
+    private getMaxPointsToWin(): number {
+        return Math.max(0, ...this.getPlayers().map(id => this.getPlayerPointsToWin(id)));
     }
 
     getPlayerStuns(userId: Snowflake): number {
