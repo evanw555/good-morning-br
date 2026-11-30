@@ -4619,7 +4619,7 @@ const processCommands = async (msg: OmitPartialGroupDMChannel<Message<boolean>>)
         } else if (sanitizedText.includes('items')) {
             if (state.hasGame() && state.getGame() instanceof MazeGame) {
                 const dungeon = state.getGame() as MazeGame;
-                await msg.reply(dungeon.getOrderedPlayers().filter(p => dungeon.playerHasAnyItem(p)).map(p => `**${dungeon.getDisplayName(p)}:** \`${JSON.stringify(dungeon.getPlayerItems(p))}\``).join('\n'));
+                await msg.reply(dungeon.getOrderedPlayers().filter(p => dungeon.playerHasAnyItem(p)).map(p => `**${dungeon.getName(p)}:** \`${JSON.stringify(dungeon.getPlayerItems(p))}\``).join('\n'));
             }
         } else if (sanitizedText.includes('remove')) {
             const id = sanitizedText.replace(/\D/g, '');

@@ -1,6 +1,6 @@
 import canvas, { Canvas, CanvasRenderingContext2D, Image, createCanvas } from 'canvas';
 import { AttachmentBuilder, GuildMember, MessageFlags, Snowflake } from 'discord.js';
-import { getRankString, getNumberBetween, naturalJoin, randInt, shuffle, toLetterId, fromLetterId, AStarPathFinder, shuffleWithDependencies, toFixed, collapseRedundantStrings, chance, randChoice, findCycle, s, getSortedKeys } from 'evanw555.js';
+import { getRankString, getNumberBetween, naturalJoin, randInt, shuffle, toLetterId, fromLetterId, AStarPathFinder, shuffleWithDependencies, toFixed, collapseRedundantStrings, chance, randChoice, findCycle, s, getSortedKeys, toMap } from 'evanw555.js';
 import { getTextLabel, toCircle, withDropShadow, withOutline } from "node-canvas-utils";
 import { DecisionProcessingResult, GamePlayerAddition, MessengerManifest, MessengerPayload, PrizeType } from "../types";
 import AbstractGame from "./abstract-game";
@@ -129,9 +129,9 @@ export default class MazeGame extends AbstractGame<MazeGameState> {
         if (this.state.homeStretch && this.getNumWinners() > 0) {
             const text = 'All players in _blue_ have a **2x** point multiplier for the next week';
             if (this.getNumWinners() === 1) {
-                return `**${this.getDisplayName(this.getWinners()[0])}** has already reached the goal, so the race for 2nd and 3rd is on! ${text}`;
+                return `**${this.getName(this.getWinners()[0])}** has already reached the goal, so the race for 2nd and 3rd is on! ${text}`;
             } else {
-                return `**${this.getDisplayName(this.getWinners()[0])}** and **${this.getDisplayName(this.getWinners()[1])}** have already reached the goal, so the race for 3rd is on! ${text}`;
+                return `**${this.getName(this.getWinners()[0])}** and **${this.getName(this.getWinners()[1])}** have already reached the goal, so the race for 3rd is on! ${text}`;
             }
         }
         return 'Choose your moves by sending me a DM with your desired sequence of actions. You have until tomorrow morning to choose. DM me _"help"_ for more info.';
@@ -210,7 +210,7 @@ export default class MazeGame extends AbstractGame<MazeGameState> {
         return `Week ${this.getTurn()}, Action ${this.state.action}, ${toFixed(this.getSeasonCompletion() * 100)}% Complete\n`
             + this.getOrderedPlayers()
                 .filter(userId => userId in this.state.decisions)
-                .map(userId => `**${this.getDisplayName(userId)}**: \`` + this.state.decisions[userId].map(decision => ACTION_SYMBOLS[decision.split(':')[0]]).join('') + '`')
+                .map(userId => `**${this.getName(userId)}**: \`` + this.state.decisions[userId].map(decision => ACTION_SYMBOLS[decision.split(':')[0]]).join('') + '`')
                 .join('\n')
     }
 
@@ -257,7 +257,7 @@ export default class MazeGame extends AbstractGame<MazeGameState> {
 
     override getPlayerOrderingDetailsString(userId: string): string {
         // Player ordering is only determined by cost-to-goal and points
-        return `(${this.getPlayerCachedCostToGoal(userId)}CTG, $${this.getPoints(userId)})`;
+        return `(${Math.floor(this.getPlayerPointsToWin(userId))}=${this.getPlayerCachedCostToGoal(userId)}-$${Math.floor(this.getPoints(userId))})`;
     }
 
     hasPlayer(userId: Snowflake): boolean {
@@ -292,7 +292,7 @@ export default class MazeGame extends AbstractGame<MazeGameState> {
             // Refresh all player cost-to-goal values
             this.refreshPlayerCostsToGoal();
             // Return log text describing this player being added
-            const locationText: string = spawnLocation ? `near **${this.getDisplayName(spawnLocation.userId)}**` : `at \`${MazeGame.getLocationString(spawnR, spawnC)}\``;
+            const locationText: string = spawnLocation ? `near **${this.getName(spawnLocation.userId)}**` : `at \`${MazeGame.getLocationString(spawnR, spawnC)}\``;
             lateAdditions.push(`<@${userId}> ${locationText} with **${lateStarterPoints}** starter points`);
         }
         if (lateAdditions.length > 0) {
@@ -309,7 +309,7 @@ export default class MazeGame extends AbstractGame<MazeGameState> {
     }
 
     removePlayer(userId: Snowflake): void {
-        const playerDisplayName = this.getDisplayName(userId);
+        const playerDisplayName = this.getName(userId);
         delete this.state.players[userId];
         delete this.state.decisions[userId];
         // Remove any owned traps
@@ -326,6 +326,13 @@ export default class MazeGame extends AbstractGame<MazeGameState> {
             }
         }
         // TODO: Remove from winners too?
+    }
+
+    override getName(userId: Snowflake): string {
+        if (userId in this.state.players) {
+            return this.state.players[userId].displayName;
+        }
+        return userId || 'Unknown Player';
     }
 
     override doesPlayerNeedHandicap(userId: Snowflake): boolean {
@@ -490,7 +497,7 @@ export default class MazeGame extends AbstractGame<MazeGameState> {
             for (const [ locationString, trapOwnerId ] of Object.entries(this.state.trapOwners)) {
                 const location = MazeGame.parseLocationString(locationString);
                 if (location) {
-                    const ownerLabel = this.getTileLabel(this.getDisplayName(trapOwnerId), `${MazeGame.TILE_SIZE * .35}px sans-serif`, 'black');
+                    const ownerLabel = this.getTileLabel(this.getName(trapOwnerId), `${MazeGame.TILE_SIZE * .35}px sans-serif`, 'black');
                     this.drawImageOnTile(context, ownerLabel, location.r, location.c);
                 }
             }
@@ -969,7 +976,7 @@ export default class MazeGame extends AbstractGame<MazeGameState> {
             const trapOwnerId = this.getTrapOwner(location);
             if (!isTrapTile && trapOwnerId) {
                 delete this.state.trapOwners[locationString];
-                logger.log(`(Trap validation) Deleted owner **${this.getDisplayName(trapOwnerId)}** for nonexistent trap at **${locationString}**`);
+                logger.log(`(Trap validation) Deleted owner **${this.getName(trapOwnerId)}** for nonexistent trap at **${locationString}**`);
             }
         }
 
@@ -1009,7 +1016,7 @@ export default class MazeGame extends AbstractGame<MazeGameState> {
 
     addPoints(userId: Snowflake, points: number): void {
         if (isNaN(points)) {
-            logger.log(`WARNING! Tried to award \`${points}\` points to **${this.getDisplayName(userId)}** (maze)`);
+            logger.log(`WARNING! Tried to award \`${points}\` points to **${this.getName(userId)}** (maze)`);
             return;
         }
 
@@ -1067,7 +1074,7 @@ export default class MazeGame extends AbstractGame<MazeGameState> {
         this.addPlayerItem(userId, item);
         const numItems = this.getPlayerItemCount(userId, item);
         // Return the notification and instructions text
-        logger.log(`Awarded **${item}** to **${this.getDisplayName(userId)}**`);
+        logger.log(`Awarded **${item}** to **${this.getName(userId)}**`);
         return [`${intro}, you've just been awarded a **${item}**! Your inventory now contains **${numItems}**. ${MazeGame.getItemInstructions(item)}`];
     }
 
@@ -1085,7 +1092,7 @@ export default class MazeGame extends AbstractGame<MazeGameState> {
         for (const item of items) {
             texts.push(`**${item}:** ${MazeGame.getItemInstructions(item)}`);
         }
-        logger.log(`Offered ${naturalJoin(items, { bold: true })} to **${this.getDisplayName(userId)}**`);
+        logger.log(`Offered ${naturalJoin(items, { bold: true })} to **${this.getName(userId)}**`);
         return texts;
     }
 
@@ -1263,17 +1270,6 @@ export default class MazeGame extends AbstractGame<MazeGameState> {
      */
     getOtherPlayers(userId: Snowflake): Snowflake[] {
         return Object.keys(this.state.players).filter(id => id !== userId);
-    }
-
-    getDisplayName(userId: Snowflake): string {
-        if (userId in this.state.players) {
-            return this.state.players[userId].displayName;
-        }
-        return userId || 'Unknown Player';
-    }
-
-    getDisplayNames(userIds: Snowflake[]): string[] {
-        return userIds.map(userId => this.getDisplayName(userId));
     }
 
     private addRenderLine(from: MazeLocation, to: MazeLocation, special?: 'warp' | 'red' | 'rainbow'): void {
@@ -2546,6 +2542,106 @@ export default class MazeGame extends AbstractGame<MazeGameState> {
      * Process exactly one action for each player. Return extra information about whether we can run this procedure again with no delay.
      */
     private async processPlayerDecisionsOnce(): Promise<DecisionProcessingResult & { continueImmediately: boolean }> {
+        // Before anything else, process punch duels
+        if (this.state.duel) {
+            const duelists = this.state.duel.userIds;
+            const duelWager = this.state.duel.wager;
+            // Roll a D6 for each player
+            const rolls = toMap(duelists, id => randInt(1, 7));
+            const maxRoll = Math.max(...Object.values(rolls));
+            const maxRollUserIds = duelists.filter(id => rolls[id] === maxRoll);
+            // If there's a draw for max roll, prolong the duel...
+            if (maxRollUserIds.length > 1) {
+                // Double wager
+                this.state.duel.wager *= 2;
+                // TODO: Create render
+                return {
+                    summary: `${this.getJoinedNames(maxRollUserIds)} rolled a draw, the wager has doubled to **$${this.state.duel.wager}** per player! (${Object.values(rolls).join('-')})`,
+                    continueProcessing: true,
+                    // Show next roll twice as fast
+                    delayMultiplier: 0.5,
+                    continueImmediately: false
+                };
+            }
+            // If for some reason there are no winners, abort (this should never happen)
+            else if (maxRollUserIds.length === 0) {
+                // Delete the duel
+                delete this.state.duel;
+                return {
+                    summary: `For some reason, no one won the duel. ${this.getJoinedNames(maxRollUserIds)} stand around looking awkwardly, then carry on...`,
+                    continueProcessing: true,
+                    continueImmediately: false
+                };
+            }
+            // Otherwise, reward the winner and punish the losers
+            const duelWinner = maxRollUserIds[0];
+            const duelLosers = duelists.filter(id => id !== duelWinner);
+            this.addPoints(duelWinner, duelWager * duelLosers.length);
+            for (const loserId of duelLosers) {
+                this.addPoints(loserId, -duelWager);
+                // Stun them
+                this.state.players[loserId].stuns = 3;
+            }
+            // Wipe the duel
+            delete this.state.duel;
+            // TODO: Create render
+            if (duelLosers.length > 1) {
+                return {
+                    summary: `**${this.getName(duelWinner)}** rolled high with a **${maxRoll}**! ${this.getJoinedNames(duelLosers)} each must pay up **$${duelWager}** for a total of **$${duelWager * duelLosers.length}** (${Object.values(rolls).join('-')})`,
+                    continueProcessing: true,
+                    continueImmediately: false
+                };
+            } else {
+                return {
+                    summary: `**${this.getName(duelWinner)}** rolled high with a **${maxRoll}**! **$${duelWager}** is taken off **${this.getName(duelLosers[0])}'s** body (${Object.values(rolls).join('-')})`,
+                    continueProcessing: true,
+                    continueImmediately: false
+                };
+            }
+        }
+        // Check if a new duel is beginning
+        // TODO: If we add an arg for punching, check if it starts with "punch"
+        const punchers = Object.keys(this.state.decisions).filter(id => (this.state.decisions[id] ?? [])[0] === 'punch');
+        if (punchers.length > 0) {
+            // Shuffle punchers before doing any of this to prevent deterministic results
+            shuffle(punchers);
+            // Determine who is punching who
+            const allPunchTargets: Record<Snowflake, Snowflake[]> = {};
+            for (const userId of punchers) {
+                const playerLocation = this.getPlayerLocation(userId);
+                const punchLocations = [...this.getAdjacentLocations(playerLocation), ...this.getDiagonallyAdjacentLocations(playerLocation)];
+                const punchTargets: Snowflake[] = [];
+                for (const location of punchLocations) {
+                    punchTargets.push(...this.getPlayersAtLocation(location));
+                }
+                if (punchTargets.length > 0) {
+                    allPunchTargets[userId] = punchTargets;
+                }
+            }
+            // Find the biggest cycle of punchers
+            // TODO: Update common library to have "find largest cycle" or "find all cycles", just finding any cycle for now
+            const cycle = findCycle(allPunchTargets, { randomize: true });
+            if (cycle) {
+                const duelists = cycle;
+                // Set duel in state
+                this.state.duel = {
+                    userIds: duelists,
+                    wager: 3
+                };
+                // Consume punch decision for these players
+                for (const userId of duelists) {
+                    this.state.decisions[userId].shift();
+                }
+                // TODO: Create render
+                return {
+                    summary: `${this.getJoinedNames(duelists)} tried to punch each other at the same time. A duel has begun with a **$${this.state.duel.wager}** wager!`,
+                    continueProcessing: true,
+                    // Show first roll twice as fast
+                    delayMultiplier: 0.5,
+                    continueImmediately: false
+                }
+            }
+        }
         this.state.action++;
         const summaryData = {
             consecutiveStepUsers: [] as Snowflake[],
@@ -2565,7 +2661,7 @@ export default class MazeGame extends AbstractGame<MazeGameState> {
             // Flush bump goner statements, if any
             if (summaryData.consecutiveBumpGoners.length > 0) {
                 // TODO: Can we refactor the bold joining as an option of naturalJoin?
-                summaryData.statements.push(`${naturalJoin(summaryData.consecutiveBumpGoners.map(userId => `**${this.getDisplayName(userId)}**`))} bumped into someone and gave up`);
+                summaryData.statements.push(`${naturalJoin(summaryData.consecutiveBumpGoners.map(userId => `**${this.getName(userId)}**`))} bumped into someone and gave up`);
                 summaryData.consecutiveBumpGoners = [];
             }
 
@@ -2598,7 +2694,7 @@ export default class MazeGame extends AbstractGame<MazeGameState> {
                 }
                 // Award the user and notify
                 this.addPoints(userId, coinValue);
-                pushNonCollapsableStatement(`**${this.getDisplayName(userId)}** collected a coin worth **$${coinValue}**`);
+                pushNonCollapsableStatement(`**${this.getName(userId)}** collected a coin worth **$${coinValue}**`);
             }
             // Check if the player is at the goal
             if (this.isGoal(player.r, player.c)) {
@@ -2607,7 +2703,7 @@ export default class MazeGame extends AbstractGame<MazeGameState> {
                 // Add to list of finished players
                 this.addWinner(userId);
                 // Add to log and end the turn
-                pushNonCollapsableStatement(`**${this.getDisplayName(userId)}** reached the goal for _${getRankString(this.state.winners.length)} place_`);
+                pushNonCollapsableStatement(`**${this.getName(userId)}** reached the goal for _${getRankString(this.state.winners.length)} place_`);
                 return;
             }
             // If this player's turn is already over...
@@ -2624,14 +2720,14 @@ export default class MazeGame extends AbstractGame<MazeGameState> {
                         pushNonCollapsableStatement(
                             (player.stuns ? `**${player.displayName}'s** unconscious body` : `**${player.displayName}**`)
                             + ' revealed a hidden trap'
-                            + (trapOwnerId ? ` placed by **${this.getDisplayName(trapOwnerId)}**` : '')
+                            + (trapOwnerId ? ` placed by **${this.getName(trapOwnerId)}**` : '')
                         );
                     }
                     // Handle revealed traps (this will trigger if the above condition is triggered)
                     if (this.getTileAtUser(userId) === TileType.TRAP) {
                         const trapDestination = player.originLocation;
                         if (trapDestination) {
-                            const trapText = !trapOwnerId ? 'a trap' : `**${this.getDisplayName(trapOwnerId)}'s** trap`;
+                            const trapText = !trapOwnerId ? 'a trap' : `**${this.getName(trapOwnerId)}'s** trap`;
                             // If this trap would sent them to their current location, do nothing to prevent an infinite loop
                             if (player.r === trapDestination.r && player.c === trapDestination.c) {
                                 // TODO: Any way to reword this considering if it was just revealed or not?
@@ -2645,7 +2741,7 @@ export default class MazeGame extends AbstractGame<MazeGameState> {
                                 // Stun the player
                                 player.stuns = 1;
                                 // Add a statement about this trap being triggered
-                                logger.log(`\`${this.getDisplayName(userId)}\` triggered ${trapText} at \`${locationString}\` (progress lost: **${progressLost}**)`);
+                                logger.log(`\`${this.getName(userId)}\` triggered ${trapText} at \`${locationString}\` (progress lost: **${progressLost}**)`);
                                 if (trapRevealed) {
                                     pushNonCollapsableStatement(`was sent back to **${destinationString}**`);
                                 } else {
@@ -2654,14 +2750,14 @@ export default class MazeGame extends AbstractGame<MazeGameState> {
                                 // If the trap has an owner, reward the owner (1 point for each "step" back)
                                 if (trapOwnerId) {
                                     this.addPoints(trapOwnerId, progressLost);
-                                    pushNonCollapsableStatement(`**${this.getDisplayName(trapOwnerId)}** earned **$${progressLost}** for trapping`);
+                                    pushNonCollapsableStatement(`**${this.getName(trapOwnerId)}** earned **$${progressLost}** for trapping`);
                                 }
                                 // We move the player last so that any resulting movement triggers are after the log statements are added
                                 this.addRenderLine({ r: player.r, c: player.c }, trapDestination, 'red');
                                 movePlayerTo(userId, trapDestination);
                             }
                         } else {
-                            logger.log(`Unable to trigger trap for \`${this.getDisplayName(userId)}\` (origin=\`${JSON.stringify(player.originLocation)}\`)`);
+                            logger.log(`Unable to trigger trap for \`${this.getName(userId)}\` (origin=\`${JSON.stringify(player.originLocation)}\`)`);
                         }
                     }
                 }
@@ -2672,15 +2768,15 @@ export default class MazeGame extends AbstractGame<MazeGameState> {
                     if (adjacentVacantLocation) {
                         if (player.stuns) {
                             if (this.getPlayerStuns(someOtherPlayerId)) {
-                                pushNonCollapsableStatement(`**${player.displayName}'s** corpse rolled off **${this.getDisplayName(someOtherPlayerId)}'s** and over to the side`);
+                                pushNonCollapsableStatement(`**${player.displayName}'s** corpse rolled off **${this.getName(someOtherPlayerId)}'s** and over to the side`);
                             } else {
-                                pushNonCollapsableStatement(`**${this.getDisplayName(someOtherPlayerId)}** kicked **${player.displayName}'s** lifeless body over to the side`);
+                                pushNonCollapsableStatement(`**${this.getName(someOtherPlayerId)}** kicked **${player.displayName}'s** lifeless body over to the side`);
                             }
                         } else {
                             if (this.getPlayerStuns(someOtherPlayerId)) {
-                                pushNonCollapsableStatement(`**${player.displayName}** stepped over **${this.getDisplayName(someOtherPlayerId)}'s** lifeless body`);
+                                pushNonCollapsableStatement(`**${player.displayName}** stepped over **${this.getName(someOtherPlayerId)}'s** lifeless body`);
                             } else {
-                                pushNonCollapsableStatement(`**${player.displayName}** got off the shoulders of **${this.getDisplayName(someOtherPlayerId)}** and stepped aside`);
+                                pushNonCollapsableStatement(`**${player.displayName}** got off the shoulders of **${this.getName(someOtherPlayerId)}** and stepped aside`);
                             }
                         }
                         movePlayerTo(userId, adjacentVacantLocation);
@@ -2700,7 +2796,7 @@ export default class MazeGame extends AbstractGame<MazeGameState> {
             }
         }
         if (playersRegainingConsciousness.length > 0) {
-            pushNonCollapsableStatement(`${naturalJoin(this.getDisplayNames(playersRegainingConsciousness), { bold: true })} regained consciousness`);
+            pushNonCollapsableStatement(`${this.getJoinedNames(playersRegainingConsciousness)} regained consciousness`);
         }
         // Then, process one decision from each player
         const bumpers: Record<Snowflake, Snowflake> = {};
@@ -2960,10 +3056,10 @@ export default class MazeGame extends AbstractGame<MazeGameState> {
                         if (isFirstWarp || isCloser) {
                             this.addRenderLine({ r: player.r, c: player.c }, newLocation, 'warp');
                             player.warped = true;
-                            pushNonCollapsableStatement(`**${player.displayName}** warped to **${this.getDisplayName(nearUserId)}**`);
+                            pushNonCollapsableStatement(`**${player.displayName}** warped to **${this.getName(nearUserId)}**`);
                             movePlayerTo(userId, newLocation);
                         } else {
-                            pushNonCollapsableStatement(`**${player.displayName}** avoided warping to **${this.getDisplayName(nearUserId)}**`);
+                            pushNonCollapsableStatement(`**${player.displayName}** avoided warping to **${this.getName(nearUserId)}**`);
                         }
                         return true;
                     },
@@ -3082,7 +3178,7 @@ export default class MazeGame extends AbstractGame<MazeGameState> {
                                 text += ' (slamming into a wall and knocking himself out)';
                             }
                             if (trampledPlayers.length > 0) {
-                                text += `, trampling ${naturalJoin(this.getDisplayNames(trampledPlayers), { bold: true })}`;
+                                text += `, trampling ${this.getJoinedNames(trampledPlayers)}`;
                             }
                             return text;
                         };

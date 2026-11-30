@@ -366,12 +366,8 @@ export default class MasterpieceGame extends AbstractGame<MasterpieceGameState> 
         }
     }
 
-    private getPlayerDisplayName(userId: Snowflake): string {
+    override getName(userId: Snowflake): string {
         return this.state.players[userId]?.displayName ?? '???';
-    }
-
-    private getJoinedDisplayNames(userIds: Snowflake[]): string {
-        return naturalJoin(userIds.map(id => this.getPlayerDisplayName(id)), { bold: true });
     }
 
     private mayPlayerSell(userId: Snowflake): boolean {
@@ -426,7 +422,7 @@ export default class MasterpieceGame extends AbstractGame<MasterpieceGameState> 
         if (owner === true) {
             return 'the museum';
         }
-        return this.getPlayerDisplayName(owner);
+        return this.getName(owner);
     }
 
     private getPieceIdsToBeSold(): string[] {
@@ -628,7 +624,7 @@ export default class MasterpieceGame extends AbstractGame<MasterpieceGameState> 
             // Write the display name
             context.fillStyle = 'white';
             context.font = 'italic 30px serif';
-            await this.drawTextCentered(context, this.getPlayerDisplayName(owner), ownerCenterX - 96, ownerCenterX + 96, ownerCenterY + 96);
+            await this.drawTextCentered(context, this.getName(owner), ownerCenterX - 96, ownerCenterX + 96, ownerCenterY + 96);
             context.font = 'italic 25px serif';
             await this.drawTextCentered(context, 'Owner', ownerCenterX - 96, ownerCenterX + 96, ownerCenterY + 128);
         }
@@ -698,7 +694,7 @@ export default class MasterpieceGame extends AbstractGame<MasterpieceGameState> 
             const textY = baseY + (0.7 * AVATAR_WIDTH);
             // Draw player name
             context.font = '20px serif';
-            await this.drawTextCentered(context, this.getPlayerDisplayName(userId), baseX, baseX + AVATAR_WIDTH * 3 + HORIZONTAL_MARGIN, textY);
+            await this.drawTextCentered(context, this.getName(userId), baseX, baseX + AVATAR_WIDTH * 3 + HORIZONTAL_MARGIN, textY);
             baseX += 3 * (AVATAR_WIDTH + HORIZONTAL_MARGIN);
             // Draw player avatar
             const avatar = toCircle(await imageLoader.loadAvatar(userId, 32));
@@ -937,7 +933,7 @@ export default class MasterpieceGame extends AbstractGame<MasterpieceGameState> 
             return {
                 continueProcessing: true,
                 summary: {
-                    content: `**${this.getPlayerDisplayName(ownerId)}** sold their piece _"${this.getPieceName(pieceId)}"_ to the Museum of ${museumTopic} for **$${value}**, removing this piece from the game!`,
+                    content: `**${this.getName(ownerId)}** sold their piece _"${this.getPieceName(pieceId)}"_ to the Museum of ${museumTopic} for **$${value}**, removing this piece from the game!`,
                     files: [await this.renderAuction(pieceId, 'Museum Sale', `sold${randChoice('1', '2')}`)]
                 }
             };
@@ -988,7 +984,7 @@ export default class MasterpieceGame extends AbstractGame<MasterpieceGameState> 
                 return {
                     continueProcessing: true,
                     summary: {
-                        content: `**${this.getPlayerDisplayName(userId)}** has purchased _"${this.getPieceName(pieceId)}"_ with the high offer of **$${maxValue}**!`,
+                        content: `**${this.getName(userId)}** has purchased _"${this.getPieceName(pieceId)}"_ with the high offer of **$${maxValue}**!`,
                         files: [await this.renderAuction(pieceId, 'Silent Auction', 'silent')]
                     }
                 };
@@ -996,7 +992,7 @@ export default class MasterpieceGame extends AbstractGame<MasterpieceGameState> 
                 return {
                     continueProcessing: true,
                     summary: {
-                        content: `${this.getJoinedDisplayNames(highBidders)} tied with a high offer of **$${maxValue}**, but **${this.getPlayerDisplayName(userId)}** acted the quickest. _"${this.getPieceName(pieceId)}"_ is theirs!`,
+                        content: `${this.getJoinedNames(highBidders)} tied with a high offer of **$${maxValue}**, but **${this.getName(userId)}** acted the quickest. _"${this.getPieceName(pieceId)}"_ is theirs!`,
                         files: [await this.renderAuction(pieceId, 'Silent Auction', 'silent')]
                     }
                 };

@@ -678,7 +678,7 @@ export default class RiskGame extends AbstractGame<RiskGameState> {
         // If draft data is present, let players know who's drafting when
         if (this.state.draft) {
             return 'Later this morning, you will all be vying for a starting location on the map! Your draft order is determined by your weekly points:\n'
-                + this.getSortedDraftEntries().map(entry => `- ${toDiscordTimestamp(entry.date, DiscordTimestampFormat.ShortTime)} **${this.getPlayerDisplayName(entry.userId)}**`).join('\n');
+                + this.getSortedDraftEntries().map(entry => `- ${toDiscordTimestamp(entry.date, DiscordTimestampFormat.ShortTime)} **${this.getName(entry.userId)}**`).join('\n');
         }
         return 'Place your troops, attack your opponents, and fortify your defenses!';
     }
@@ -689,8 +689,8 @@ export default class RiskGame extends AbstractGame<RiskGameState> {
         const top3Players = this.getOrderedPlayers().slice(0, 3);
         for (const userId of top3Players) {
             const contribution = this.getPlayerTeamContribution(userId);
-            text += `\n- **${this.getPlayerDisplayName(userId)}** contrib: `
-                + Object.entries(contribution).map(([id, c]) => `**${this.getPlayerDisplayName(id)}** (${(c * 100).toFixed(1)}%)`).join(', ');
+            text += `\n- **${this.getName(userId)}** contrib: `
+                + Object.entries(contribution).map(([id, c]) => `**${this.getName(id)}** (${(c * 100).toFixed(1)}%)`).join(', ');
         }
         return text;
     }
@@ -738,7 +738,7 @@ export default class RiskGame extends AbstractGame<RiskGameState> {
             const otherAvailableUserIds = this.getAvailableDraftPlayers().filter(otherId => otherId !== userId);
             let content = `<@${userId}>, it's your turn to pick a starting location!`;
             if (otherAvailableUserIds.length > 0) {
-                content += ` (${this.getJoinedDisplayNames(otherAvailableUserIds)} too)`;
+                content += ` (${this.getJoinedNames(otherAvailableUserIds)} too)`;
             }
             return [{
                 content,
@@ -920,7 +920,7 @@ export default class RiskGame extends AbstractGame<RiskGameState> {
      * @returns The display name of the given territory's owner.
      */
     private getTerritoryOwnerDisplayName(territoryId: string): string {
-        return this.getPlayerDisplayName(this.getTerritoryOwner(territoryId));
+        return this.getName(this.getTerritoryOwner(territoryId));
     }
 
     /**
@@ -1004,13 +1004,6 @@ export default class RiskGame extends AbstractGame<RiskGameState> {
             .map(territoryId => this.getTerritoryTroops(territoryId)));
     }
 
-    private getPlayerDisplayName(userId: Snowflake | undefined): string {
-        if (!userId) {
-            return '???';
-        }
-        return this.state.players[userId]?.displayName ?? `<@${userId}>`;
-    }
-
     private getPlayerNewTroops(userId: Snowflake): number {
         return this.state.players[userId]?.newTroops ?? 0;
     }
@@ -1091,10 +1084,6 @@ export default class RiskGame extends AbstractGame<RiskGameState> {
         this.state.players[userId].troopIcon = troopIcon;
     }
 
-    private getJoinedDisplayNames(userIds: Snowflake[]): string {
-        return naturalJoin(userIds.map(userId => this.getPlayerDisplayName(userId)), { bold: true });
-    }
-
     private isTroopIconClaimed(troopIcon: string): boolean {
         return Object.values(this.state.players).some(p => p.troopIcon === troopIcon);
     }
@@ -1151,7 +1140,7 @@ export default class RiskGame extends AbstractGame<RiskGameState> {
         if (this.isPlayerEliminated(userId)) {
             return this.getNumPlayers() - this.getPlayerEliminationIndex(userId);
         }
-        throw new Error(`Player ${this.getPlayerDisplayName(userId)} is not yet eliminated, cannot get final rank`);
+        throw new Error(`Player ${this.getName(userId)} is not yet eliminated, cannot get final rank`);
     }
 
     private getPlayerEliminationIndex(userId: Snowflake): number {
@@ -1176,14 +1165,14 @@ export default class RiskGame extends AbstractGame<RiskGameState> {
 
     private cleanUpEliminationIndices() {
         // TODO: Temp before logging
-        void logger.log(`Elimination indices before cleanup:\n${this.getEliminatedPlayers().map(id => `- **${this.getPlayerEliminationIndex(id)}.** ${this.getPlayerDisplayName(id)}`).join('\n')}`);
+        void logger.log(`Elimination indices before cleanup:\n${this.getEliminatedPlayers().map(id => `- **${this.getPlayerEliminationIndex(id)}.** ${this.getName(id)}`).join('\n')}`);
         const sortedEliminatedPlayers = getSortedKeys(this.getEliminatedPlayers(), id => this.getPlayerEliminationIndex(id));
         for (let i = 0; i < sortedEliminatedPlayers.length; i++) {
             const id = sortedEliminatedPlayers[i];
             this.state.players[id].eliminationIndex = i;
         }
         // TODO: Temp after logging
-        void logger.log(`Elimination indices after cleanup:\n${this.getEliminatedPlayers().map(id => `- **${this.getPlayerEliminationIndex(id)}.** ${this.getPlayerDisplayName(id)}`).join('\n')}`);
+        void logger.log(`Elimination indices after cleanup:\n${this.getEliminatedPlayers().map(id => `- **${this.getPlayerEliminationIndex(id)}.** ${this.getName(id)}`).join('\n')}`);
     }
 
     private getPlayerFinalRankString(userId: Snowflake): string {
@@ -1372,6 +1361,13 @@ export default class RiskGame extends AbstractGame<RiskGameState> {
         this.cleanUpEliminationIndices();
     }
 
+    override getName(userId: Snowflake | undefined): string {
+        if (!userId) {
+            return '???';
+        }
+        return this.state.players[userId]?.displayName ?? `<@${userId}>`;
+    }
+
     override addNPCs(): void {
         // // Add 3 NPCs
         // const userIds: string[] = [];
@@ -1514,7 +1510,7 @@ export default class RiskGame extends AbstractGame<RiskGameState> {
         const font = `bold ${Math.round(0.75 * LABEL_HEIGHT)}px serif`;
         const finalRankString = this.getPlayerFinalRankString(eliminatedUserId);
         rows.push(getTextLabel(finalRankString, { width: AVATAR_WIDTH, height: LABEL_HEIGHT, font }));
-        rows.push(getTextLabel(this.getPlayerDisplayName(eliminatedUserId), { width: 2 * AVATAR_WIDTH, height: LABEL_HEIGHT, font }));
+        rows.push(getTextLabel(this.getName(eliminatedUserId), { width: 2 * AVATAR_WIDTH, height: LABEL_HEIGHT, font }));
 
         // Create a row for inherited vassals
         const elements: (Canvas | Image)[] = [];
@@ -1821,13 +1817,13 @@ export default class RiskGame extends AbstractGame<RiskGameState> {
         const KILLS_HEIGHT = HEIGHT / 16;
         const NAME_WIDTH = WIDTH / 3;
         // Attacker
-        const attackerNameLabel = getTextLabel(this.getPlayerDisplayName(attacker.userId), { width: NAME_WIDTH, height: NAME_HEIGHT, align: 'left' });
+        const attackerNameLabel = getTextLabel(this.getName(attacker.userId), { width: NAME_WIDTH, height: NAME_HEIGHT, align: 'left' });
         context.drawImage(attackerNameLabel, Math.round(AVATAR_MARGIN), Math.round(HEIGHT - KILLS_HEIGHT - NAME_HEIGHT - AVATAR_MARGIN));
         const attackerKills = conflict.kills[attacker.userId] ?? 0;
         const attackerKillsLabel = getTextLabel(`${attackerKills} Kill${s(attackerKills)}`, { width: NAME_WIDTH, height: KILLS_HEIGHT, align: 'left' });
         context.drawImage(attackerKillsLabel, Math.round(AVATAR_MARGIN), Math.round(HEIGHT - KILLS_HEIGHT - AVATAR_MARGIN));
         // Defender
-        const defenderNameLabel = getTextLabel(this.getPlayerDisplayName(defender.userId), { width: NAME_WIDTH, height: NAME_HEIGHT, align: 'right' });
+        const defenderNameLabel = getTextLabel(this.getName(defender.userId), { width: NAME_WIDTH, height: NAME_HEIGHT, align: 'right' });
         context.drawImage(defenderNameLabel, Math.round(WIDTH - NAME_WIDTH - AVATAR_MARGIN), Math.round(HEIGHT - KILLS_HEIGHT - NAME_HEIGHT - AVATAR_MARGIN));
         const defenderKills = conflict.kills[defender.userId] ?? 0;
         const defenderKillsLabel = getTextLabel(`${defenderKills} Kill${s(defenderKills)}`, { width: NAME_WIDTH, height: KILLS_HEIGHT, align: 'right' });
@@ -2028,7 +2024,7 @@ export default class RiskGame extends AbstractGame<RiskGameState> {
         const avatarImage = await this.getAvatar(userId);
         context.drawImage(avatarImage, 0, MARGIN_WIDTH, BASE_HEIGHT, BASE_HEIGHT);
 
-        const nameLabel = getTextLabel(this.getPlayerDisplayName(userId), { width: 0.75 * WIDTH, height: BASE_HEIGHT });
+        const nameLabel = getTextLabel(this.getName(userId), { width: 0.75 * WIDTH, height: BASE_HEIGHT });
         context.drawImage(nameLabel, 0.25 * WIDTH, MARGIN_WIDTH, 0.75 * WIDTH, BASE_HEIGHT);
 
         return canvas;
@@ -2520,7 +2516,7 @@ export default class RiskGame extends AbstractGame<RiskGameState> {
                     this.addPlayerNewTroops(userId, -taxAmount);
                     this.addPlayerNewTroops(lordId, taxAmount);
                     messengerPayloads.push({
-                        content: `**${this.getPlayerDisplayName(lordId)}** has automatically taxed **${taxAmount}** troop${s(taxAmount)} from **${this.getPlayerDisplayName(userId)}'s** stockpile (1-per-${taxThreshold})`,
+                        content: `**${this.getName(lordId)}** has automatically taxed **${taxAmount}** troop${s(taxAmount)} from **${this.getName(userId)}'s** stockpile (1-per-${taxThreshold})`,
                         flags: MessageFlags.SuppressNotifications
                     });
                 }
@@ -2741,7 +2737,7 @@ export default class RiskGame extends AbstractGame<RiskGameState> {
                     continueProcessing: true,
                     summary: {
                         // TODO: add varying text
-                        content: `**${this.getPlayerDisplayName(randomUserId)}** has been placed at _${this.getTerritoryName(randomTerritoryId)}_`,
+                        content: `**${this.getName(randomUserId)}** has been placed at _${this.getTerritoryName(randomTerritoryId)}_`,
                         files: [await this.renderBasicMap()],
                         flags: MessageFlags.SuppressNotifications
                     }
@@ -2974,12 +2970,12 @@ export default class RiskGame extends AbstractGame<RiskGameState> {
                     // If there are other remaining attackers, proceed with the conflict...
                     if (attackers.length > 0) {
                         const armyNoun = isInsurrection
-                            ? `**${this.getPlayerDisplayName(attacker.userId)}'s** rebel army`
+                            ? `**${this.getName(attacker.userId)}'s** rebel army`
                             : `the attacking army from _${this.getTerritoryName(attacker.territoryId)}_`;
                         return {
                             continueProcessing: true,
                             summary: {
-                                content: `${summary}**${this.getPlayerDisplayName(defender.userId)}** has fended off ${armyNoun}! `
+                                content: `${summary}**${this.getName(defender.userId)}** has fended off ${armyNoun}! `
                                     + quantify(attackers.length, 'army')
                                     + ` to go...`,
                                 files: [conflictRender],
@@ -2997,7 +2993,7 @@ export default class RiskGame extends AbstractGame<RiskGameState> {
                     return {
                         continueProcessing: true,
                         summary: {
-                            content: `${summary}**${this.getPlayerDisplayName(defender.userId)}** has successfully fended off **${this.getPlayerDisplayName(attacker.userId)}** at _${this.getTerritoryName(defender.territoryId)}_!`,
+                            content: `${summary}**${this.getName(defender.userId)}** has successfully fended off **${this.getName(attacker.userId)}** at _${this.getTerritoryName(defender.territoryId)}_!`,
                             files: [conflictRender],
                             flags: MessageFlags.SuppressNotifications
                         }
@@ -3010,7 +3006,7 @@ export default class RiskGame extends AbstractGame<RiskGameState> {
                     // If there was only attacker to begin with, they capture
                     if (attackerUserIds.length === 1) {
                         topAttackerId = attackerUserIds[0];
-                        summary += `**${this.getPlayerDisplayName(topAttackerId)}** has defeated **${this.getPlayerDisplayName(defender.userId)}**, capturing _${this.getTerritoryName(defender.territoryId)}_!`;
+                        summary += `**${this.getName(topAttackerId)}** has defeated **${this.getName(defender.userId)}**, capturing _${this.getTerritoryName(defender.territoryId)}_!`;
                     }
                     // There are multiple attackers, so determine who gets to capture
                     else {
@@ -3021,13 +3017,13 @@ export default class RiskGame extends AbstractGame<RiskGameState> {
                             topAttackerId = highestKillAttackers[0];
                             const worseAttackers = attackerUserIds.filter(id => id !== topAttackerId);
                             const worseAttackerKills = worseAttackers.map(id => conflict.kills[id] ?? 0);
-                            winnerReason = `**${this.getPlayerDisplayName(topAttackerId)}** contributed the most kills (**${conflict.kills[topAttackerId] ?? 0}** > **${worseAttackerKills.join(',') || 'N/A'}**)`;
+                            winnerReason = `**${this.getName(topAttackerId)}** contributed the most kills (**${conflict.kills[topAttackerId] ?? 0}** > **${worseAttackerKills.join(',') || 'N/A'}**)`;
                         }
                         // There's a tie, so prioritize the current attacker if possible
                         else if (highestKillAttackers.includes(attacker.userId)) {
                             const otherTopAttackers = highestKillAttackers.filter(id => id !== attacker.userId);
                             topAttackerId = attacker.userId;
-                            winnerReason = `**${this.getPlayerDisplayName(topAttackerId)}** tied with ${this.getJoinedDisplayNames(otherTopAttackers)} for most kills (**${conflict.kills[topAttackerId] ?? 0}**) but landed the final kill`;
+                            winnerReason = `**${this.getName(topAttackerId)}** tied with ${this.getJoinedNames(otherTopAttackers)} for most kills (**${conflict.kills[topAttackerId] ?? 0}**) but landed the final kill`;
                         }
                         // Else, find another way to assign a capturer
                         else {
@@ -3037,17 +3033,17 @@ export default class RiskGame extends AbstractGame<RiskGameState> {
                                 topAttackerId = highestTroopAndKillAttackers[0];
                                 const otherTopAttackers = highestKillAttackers.filter(id => id !== topAttackerId);
                                 // TODO: Actually show the number of troops committed, would be convenient to add a common util for constructing a map from a list of keys and a value function
-                                winnerReason = `**${this.getPlayerDisplayName(topAttackerId)}** tied with ${this.getJoinedDisplayNames(otherTopAttackers)} for most kills (**${conflict.kills[topAttackerId] ?? 0}**) but contributed the most troops initially`;
+                                winnerReason = `**${this.getName(topAttackerId)}** tied with ${this.getJoinedNames(otherTopAttackers)} for most kills (**${conflict.kills[topAttackerId] ?? 0}**) but contributed the most troops initially`;
                             }
                             // Else, just choose someone at random
                             else {
                                 topAttackerId = randChoice(...highestTroopAndKillAttackers);
                                 const otherTopAttackers = highestTroopAndKillAttackers.filter(id => id !== topAttackerId);
-                                winnerReason = `**${this.getPlayerDisplayName(topAttackerId)}** tied with ${this.getJoinedDisplayNames(otherTopAttackers)} for most kills AND most initial troops yet has the favor of RNJesus`
+                                winnerReason = `**${this.getName(topAttackerId)}** tied with ${this.getJoinedNames(otherTopAttackers)} for most kills AND most initial troops yet has the favor of RNJesus`
                             }
                         }
                         // Use the reason to construct the summary text
-                        summary += `**${this.getPlayerDisplayName(defender.userId)}** has been defeated! ${winnerReason}, so they are awarded the capture of _${this.getTerritoryName(defender.territoryId)}_`
+                        summary += `**${this.getName(defender.userId)}** has been defeated! ${winnerReason}, so they are awarded the capture of _${this.getTerritoryName(defender.territoryId)}_`
                     }
                     // Determine the capturing agent (by max remaining troops)
                     // TODO: ALL the winner's troops should capture the territory
@@ -3092,10 +3088,10 @@ export default class RiskGame extends AbstractGame<RiskGameState> {
                         const inheritedVassals = this.getPlayerVassals(capturerId).filter(id => !originalVassals.includes(id) && !joiningCorebels.includes(id));
                         // TODO: Render some sort of insurrection victory image
                         extraSummaries.push({
-                            content: `**${this.getPlayerDisplayName(capturerId)}** has emerged victorious in the insurrection against **${this.getPlayerDisplayName(defender.userId)}**, bringing them back into the game! `
-                                + (originalVassals.length === 0 ? '' : `Their original vassals (${this.getJoinedDisplayNames(originalVassals)}) are retained as part of this liberation. `)
-                                + (joiningCorebels.length === 0 ? '' : `${this.getJoinedDisplayNames(joiningCorebels)} join${joiningCorebels.length === 1 ? 's' : ''} this faction, despite not leading the insurrection's victory. `)
-                                + (inheritedVassals.length === 0 ? '' : `Their vassals (${this.getJoinedDisplayNames(inheritedVassals)}) are inherited as well.`)
+                            content: `**${this.getName(capturerId)}** has emerged victorious in the insurrection against **${this.getName(defender.userId)}**, bringing them back into the game! `
+                                + (originalVassals.length === 0 ? '' : `Their original vassals (${this.getJoinedNames(originalVassals)}) are retained as part of this liberation. `)
+                                + (joiningCorebels.length === 0 ? '' : `${this.getJoinedNames(joiningCorebels)} join${joiningCorebels.length === 1 ? 's' : ''} this faction, despite not leading the insurrection's victory. `)
+                                + (inheritedVassals.length === 0 ? '' : `Their vassals (${this.getJoinedNames(inheritedVassals)}) are inherited as well.`)
                         });
                     }
                     // If the defender was eliminated, handle that
@@ -3106,8 +3102,8 @@ export default class RiskGame extends AbstractGame<RiskGameState> {
                         // Before adjusting this player's eliminator/color, render the elimination image
                         const inheritedVassals = this.getPlayerVassals(defender.userId);
                         extraSummaries.push({
-                            content: `**${this.getPlayerDisplayName(defender.userId)}** has been eliminated, finishing the season in **${this.getPlayerFinalRankString(defender.userId)}** place! `
-                                + `This player is now a vassal of **${this.getPlayerDisplayName(capturerId)}**`
+                            content: `**${this.getName(defender.userId)}** has been eliminated, finishing the season in **${this.getPlayerFinalRankString(defender.userId)}** place! `
+                                + `This player is now a vassal of **${this.getName(capturerId)}**`
                                 + (inheritedVassals.length === 0 ? '' : `, who hereby inherits their ${quantify(inheritedVassals.length, 'vassal')}`),
                             files: [await this.renderElimination(defender.userId, capturerId, inheritedVassals)]
                         });
@@ -3297,7 +3293,7 @@ export default class RiskGame extends AbstractGame<RiskGameState> {
             return {
                 continueProcessing: true,
                 summary: {
-                    content: `${this.getJoinedDisplayNames(insurrectionists)} ${insurrectionists.length === 1 ? 'has' : 'have'} staged an insurrection against **${this.getTerritoryOwnerDisplayName(territoryId)}** at _${this.getTerritoryName(territoryId)}_!`,
+                    content: `${this.getJoinedNames(insurrectionists)} ${insurrectionists.length === 1 ? 'has' : 'have'} staged an insurrection against **${this.getTerritoryOwnerDisplayName(territoryId)}** at _${this.getTerritoryName(territoryId)}_!`,
                     files: [await this.renderInvasion(this.state.currentConflict)],
                     flags: MessageFlags.SuppressNotifications
                 },
@@ -3373,7 +3369,7 @@ export default class RiskGame extends AbstractGame<RiskGameState> {
                         // The attacks are of the same quantity, so initiate a circular attack between the two territories
                         selectedAttacks.push(...cyclicalAttacks);
                         // Construct summary
-                        summaryContent = `**${this.getPlayerDisplayName(largestAttack.userId)}** and **${this.getPlayerDisplayName(reciprocalAttack.userId)}** `
+                        summaryContent = `**${this.getName(largestAttack.userId)}** and **${this.getName(reciprocalAttack.userId)}** `
                             + `have launched attacks against each other with the same number of troops! A conflict will begin with two attackers and no potential for territory capture...`;
                     } else {
                         // One attack is larger, so initiate a standard attack and consider the smaller army the "defender"
@@ -3387,9 +3383,9 @@ export default class RiskGame extends AbstractGame<RiskGameState> {
                         // The planned reciprocal attack must be discarded because it's been converted to a "defense"
                         delete this.state.plannedAttacks[reciprocalAttack.id];
                         // Construct summary
-                        summaryContent = `**${this.getPlayerDisplayName(reciprocalAttack.userId)}** tried to launch an attack `
+                        summaryContent = `**${this.getName(reciprocalAttack.userId)}** tried to launch an attack `
                             + `from _${this.getTerritoryName(reciprocalAttack.attack.from)}_ to _${this.getTerritoryName(reciprocalAttack.attack.to)}_ `
-                            + `with ${quantify(reciprocalAttack.actualQuantity, 'troop')}, but **${this.getPlayerDisplayName(largestAttack.userId)}** `
+                            + `with ${quantify(reciprocalAttack.actualQuantity, 'troop')}, but **${this.getName(largestAttack.userId)}** `
                             + `launched an even larger counter-attack with ${quantify(largestAttack.actualQuantity, 'troop')}!`;
                     }
                 } else if (cyclicalAttacks.length > 2) {
@@ -3441,19 +3437,19 @@ export default class RiskGame extends AbstractGame<RiskGameState> {
                 const largestAttack = parallelAttacks[0];
                 if (parallelAttacks.length === 1) {
                     // One single attack by one player
-                    summaryContent = `**${this.getPlayerDisplayName(largestAttack.userId)}** has staged an attack from `
+                    summaryContent = `**${this.getName(largestAttack.userId)}** has staged an attack from `
                         + `_${this.getTerritoryName(largestAttack.attack.from)}_ to _${this.getTerritoryName(largestAttack.attack.to)}_ with ${quantify(largestAttack.actualQuantity, 'troop')}!`;
                 } else if (parallelAttacks.every(a => a.userId === largestAttack.userId)) {
                     // Special case where one user launches all the attacks
-                    summaryContent += `**${this.getPlayerDisplayName(largestAttack.userId)}** has begun a **${parallelAttacks.length}**-pronged invasion of _${this.getTerritoryName(selectedDefender.territoryId)}_!`;
+                    summaryContent += `**${this.getName(largestAttack.userId)}** has begun a **${parallelAttacks.length}**-pronged invasion of _${this.getTerritoryName(selectedDefender.territoryId)}_!`;
                 } else if (parallelAttacks.length === 2) {
                     // Two parallel attacks by different players
-                    summaryContent = `**${this.getPlayerDisplayName(parallelAttacks[0].userId)}** and **${this.getPlayerDisplayName(parallelAttacks[1].userId)}** `
-                        + `have temporarily joined forces to squeeze **${this.getPlayerDisplayName(selectedDefender.userId)}** at _${this.getTerritoryName(selectedDefender.territoryId)}_!`;
+                    summaryContent = `**${this.getName(parallelAttacks[0].userId)}** and **${this.getName(parallelAttacks[1].userId)}** `
+                        + `have temporarily joined forces to squeeze **${this.getName(selectedDefender.userId)}** at _${this.getTerritoryName(selectedDefender.territoryId)}_!`;
                 } else {
                     // Three or more parallel attacks by two or more players
-                    summaryContent = `**${parallelAttacks.length}** territories have launched attacks against **${this.getPlayerDisplayName(selectedDefender.userId)}** at _${this.getTerritoryName(selectedDefender.territoryId)}_! `
-                        + ` **${this.getPlayerDisplayName(largestAttack.userId)}** will go first, having the largest army of ${quantify(largestAttack.actualQuantity, 'troop')} from _${this.getTerritoryName(largestAttack.attack.from)}_`;
+                    summaryContent = `**${parallelAttacks.length}** territories have launched attacks against **${this.getName(selectedDefender.userId)}** at _${this.getTerritoryName(selectedDefender.territoryId)}_! `
+                        + ` **${this.getName(largestAttack.userId)}** will go first, having the largest army of ${quantify(largestAttack.actualQuantity, 'troop')} from _${this.getTerritoryName(largestAttack.attack.from)}_`;
                 }
             }
             // Validate that the chosen planned attacks actually exist
@@ -3478,7 +3474,7 @@ export default class RiskGame extends AbstractGame<RiskGameState> {
                     delete this.state.plannedAttacks[attack.id];
                     return {
                         continueProcessing: true,
-                        summary: `**${this.getPlayerDisplayName(attack.userId)}** tried to launch an attack from _${this.getTerritoryName(from)}_ to _${this.getTerritoryName(to)}_, but couldn't due to a lack of troops...`
+                        summary: `**${this.getName(attack.userId)}** tried to launch an attack from _${this.getTerritoryName(from)}_ to _${this.getTerritoryName(to)}_, but couldn't due to a lack of troops...`
                     };
                 }
                 // Ensure the user still owns this territory
@@ -3486,7 +3482,7 @@ export default class RiskGame extends AbstractGame<RiskGameState> {
                     delete this.state.plannedAttacks[attack.id];
                     return {
                         continueProcessing: true,
-                        summary: `**${this.getPlayerDisplayName(attack.userId)}** tried to launch an attack from _${this.getTerritoryName(from)}_ to _${this.getTerritoryName(to)}_, but that territory no longer belongs to him...`
+                        summary: `**${this.getName(attack.userId)}** tried to launch an attack from _${this.getTerritoryName(from)}_ to _${this.getTerritoryName(to)}_, but that territory no longer belongs to him...`
                     };
                 }
                 // Ensure the user isn't attacking their own territory 
@@ -3494,7 +3490,7 @@ export default class RiskGame extends AbstractGame<RiskGameState> {
                     delete this.state.plannedAttacks[attack.id];
                     return {
                         continueProcessing: true,
-                        summary: `**${this.getPlayerDisplayName(attack.userId)}** tried to launch an attack from _${this.getTerritoryName(from)}_ to _${this.getTerritoryName(to)}_, but called it off moments before firing on his own troops...`
+                        summary: `**${this.getName(attack.userId)}** tried to launch an attack from _${this.getTerritoryName(from)}_ to _${this.getTerritoryName(to)}_, but called it off moments before firing on his own troops...`
                     };
                 }
             }
@@ -3712,9 +3708,9 @@ export default class RiskGame extends AbstractGame<RiskGameState> {
                     const hasBetrayed = this.hasPlayerBetrayedTeam(userId);
                     const mayInsurrect = this.hasInsurrectionPrivilege(userId);
                     await interaction.editReply({
-                        content: `You're eliminated, so you can choose the _good_ path of supporting your lord **${this.getPlayerDisplayName(this.getPlayerTeam(userId))}**, or the _evil_ path of betrayal to re-enter the game. `
+                        content: `You're eliminated, so you can choose the _good_ path of supporting your lord **${this.getName(this.getPlayerTeam(userId))}**, or the _evil_ path of betrayal to re-enter the game. `
                             + '\n- If you choose the _good_ path, you will be rewarded with partial Sungazer terms if your lord wins. '
-                            + (hasBetrayed ? `You however have already betrayed **${this.getPlayerDisplayName(this.getPlayerTeam(userId))}**, so you are no longer eligible to ride on their coattails.` : '')
+                            + (hasBetrayed ? `You however have already betrayed **${this.getName(this.getPlayerTeam(userId))}**, so you are no longer eligible to ride on their coattails.` : '')
                             + '\n- If you choose the _evil_ path, you have a shot to be back in the game. However, betraying your lord disqualifies you from getting any of the _good_ path perks, should they win. '
                             // TODO: Show number of failed coups and explain the perks
                             + (mayInsurrect ? `You have ${quantify(this.getPlayerNewTroops(userId), 'troop')} to use for an insurrection.` : 'You however cannot insurrect this week, you must be a top weekly performer to do this.'),
@@ -3782,7 +3778,7 @@ export default class RiskGame extends AbstractGame<RiskGameState> {
                 }
                 // Validate that the user is not eliminated
                 if (this.isPlayerEliminated(userId)) {
-                    throw new Error(`You can\'t move troops, you\'ve been eliminated! You can only _add_ troops to **${this.getPlayerDisplayName(this.getPlayerTeam(userId))}'s** territories...`);
+                    throw new Error(`You can\'t move troops, you\'ve been eliminated! You can only _add_ troops to **${this.getName(this.getPlayerTeam(userId))}'s** territories...`);
                 }
                 // Reply with a prompt for them to make decisions
                 await interaction.editReply(this.getMoveDecisionReply(userId));
@@ -3938,7 +3934,7 @@ export default class RiskGame extends AbstractGame<RiskGameState> {
                 }
                 const existingOwnerId = this.getTerritoryOwner(territoryId);
                 if (existingOwnerId) {
-                    throw new Error(`You can't select _${this.getTerritoryName(territoryId)}_, it's already been claimed by ${this.getPlayerDisplayName(existingOwnerId)}!`);
+                    throw new Error(`You can't select _${this.getTerritoryName(territoryId)}_, it's already been claimed by ${this.getName(existingOwnerId)}!`);
                 }
                 // Validate the pending selected color too, since it may have been claimed since the last interaction
                 const color = this.pendingColorSelections[userId];
@@ -4161,7 +4157,7 @@ export default class RiskGame extends AbstractGame<RiskGameState> {
                 // Validate the selected territory
                 const territoryId = selectedValues[0];
                 if (this.getTerritoryOwner(territoryId) !== this.getPlayerTeam(userId)) {
-                    throw new Error(`You can't stage an insurrection at _${this.getTerritoryName(territoryId)}_, that's owned by **${this.getTerritoryOwnerDisplayName(territoryId)}**! Your lord is **${this.getPlayerDisplayName(this.getPlayerTeam(territoryId))}**`);
+                    throw new Error(`You can't stage an insurrection at _${this.getTerritoryName(territoryId)}_, that's owned by **${this.getTerritoryOwnerDisplayName(territoryId)}**! Your lord is **${this.getName(this.getPlayerTeam(territoryId))}**`);
                 }
                 // Set the insurrect decision in the state
                 this.state.insurrectDecisions[userId] = territoryId;
@@ -4629,7 +4625,7 @@ export default class RiskGame extends AbstractGame<RiskGameState> {
                 const result: string[] = [];
                 const owner = this.getTerritoryOwner(territoryId);
                 if (owner) {
-                    result.push(`Owned by ${this.getPlayerDisplayName(owner)}`);
+                    result.push(`Owned by ${this.getName(owner)}`);
                 }
                 const troops = this.getTerritoryTroops(territoryId);
                 if (troops) {
@@ -4712,7 +4708,7 @@ export default class RiskGame extends AbstractGame<RiskGameState> {
         const percentSame = numSame / toOwners.length;
         if (percentSame >= (2/3)) {
             // TODO: Temp logging to see how this works
-            await logger.log(`Aborting Risk sungazer poll: **${Math.round(percentSame * 100)}%** of destinations owned by **${this.getPlayerDisplayName(fromOwner)}**`);
+            await logger.log(`Aborting Risk sungazer poll: **${Math.round(percentSame * 100)}%** of destinations owned by **${this.getName(fromOwner)}**`);
             return undefined;
         }
 
@@ -4823,7 +4819,7 @@ export default class RiskGame extends AbstractGame<RiskGameState> {
                     if (this.hasPlayerBetrayedPlayer(vassal, winner)) {
                         specialWinners.push({
                             userId: vassal,
-                            description: `betraying ${this.getPlayerDisplayName(winner)} despite contributing **${(contribution * 100).toFixed(1)}%** of their reinforcements`,
+                            description: `betraying ${this.getName(winner)} despite contributing **${(contribution * 100).toFixed(1)}%** of their reinforcements`,
                             terms: 0
                         });
                     }
@@ -4831,7 +4827,7 @@ export default class RiskGame extends AbstractGame<RiskGameState> {
                     else {
                         specialWinners.push({
                             userId: vassal,
-                            description: `contributing **${(contribution * 100).toFixed(1)}%** of ${this.getPlayerDisplayName(winner)}'s reinforcements`,
+                            description: `contributing **${(contribution * 100).toFixed(1)}%** of ${this.getName(winner)}'s reinforcements`,
                             terms: toFixed(contribution * baseTerms, 2)
                         });
                     }

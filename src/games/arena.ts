@@ -36,6 +36,9 @@ export default class ArenaGame extends AbstractGame<ArenaGameState> {
     removePlayer(userId: string): void {
         throw new Error("Method not implemented.");
     }
+    getName(userId: string): string {
+        throw new Error("Method not implemented.");
+    }
     renderState(options?: { showPlayerDecision?: string | undefined; admin?: boolean | undefined } | undefined): Promise<Buffer> {
         throw new Error("Method not implemented.");
     }

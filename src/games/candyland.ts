@@ -463,7 +463,7 @@ export default class CandyLandGame extends AbstractGame<CandyLandGameState> {
             && this.getPlayerLocation(userId) > this.getAveragePodiumLocation();
     }
 
-    private getPlayerDisplayName(userId: Snowflake): string {
+    override getName(userId: Snowflake): string {
         return this.state.players[userId]?.displayName ?? `<@${userId}>`;
     }
 
@@ -1018,7 +1018,7 @@ export default class CandyLandGame extends AbstractGame<CandyLandGameState> {
 
     getCardDrawOrderDebugString(): string {
         return this.getCardDrawOrder()
-            .map(id => `- **${this.getPlayerDisplayName(id)}**: v${this.getPlayerCardVariant(id)}, ${this.getPoints(id)}pts`)
+            .map(id => `- **${this.getName(id)}**: v${this.getPlayerCardVariant(id)}, ${this.getPoints(id)}pts`)
             .join('\n');
     }
 
@@ -1098,7 +1098,7 @@ export default class CandyLandGame extends AbstractGame<CandyLandGameState> {
         return {
             continueProcessing: this.getNumPlayerCards() > 0,
             summary: {
-                content: `**${this.getPlayerDisplayName(userId)}** ${naturalJoin(log, { conjunction: 'then' })}, ${movementText}!`,
+                content: `**${this.getName(userId)}** ${naturalJoin(log, { conjunction: 'then' })}, ${movementText}!`,
                 files: this.shouldSkipRendering() ? undefined : [new AttachmentBuilder(await this.renderBoard({ from: currentLocation, to: nextLocation, intermediate: intermediateLocation, card })).setName(`game-week${this.getTurn()}.png`)]
             },
             delayMultiplier: 1.5
@@ -1135,21 +1135,21 @@ export default class CandyLandGame extends AbstractGame<CandyLandGameState> {
                 // TODO: These sorts of failed validations should result in the buttons being removed (create new "StaleComponentsError" and handle universally?)
                 const offererCard = this.state.cards[offererId];
                 if (!offererCard) {
-                    throw new Error(`Can't ${decision} trade offer from **${this.getPlayerDisplayName(offererId)}**, as they don't have a card!`);
+                    throw new Error(`Can't ${decision} trade offer from **${this.getName(offererId)}**, as they don't have a card!`);
                 }
                 if (!offererCard.trade) {
-                    throw new Error(`Can't ${decision} trade offer from **${this.getPlayerDisplayName(offererId)}**, as their card isn't being offered!`);
+                    throw new Error(`Can't ${decision} trade offer from **${this.getName(offererId)}**, as their card isn't being offered!`);
                 }
                 if (offererCard.trade !== userId) {
-                    throw new Error(`Can't ${decision} trade offer from **${this.getPlayerDisplayName(offererId)}**, as they're not offering their card to you!`);
+                    throw new Error(`Can't ${decision} trade offer from **${this.getName(offererId)}**, as they're not offering their card to you!`);
                 }
                 // Validate that this user's card state is acceptable
                 const userCard = this.state.cards[userId];
                 if (!userCard) {
-                    throw new Error(`You don't have a card to trade. Go to the GM channel and draw a card, then come back to ${decision} the offer from **${this.getPlayerDisplayName(offererId)}**`);
+                    throw new Error(`You don't have a card to trade. Go to the GM channel and draw a card, then come back to ${decision} the offer from **${this.getName(offererId)}**`);
                 }
                 if (userCard.trade) {
-                    throw new Error(`Can't ${decision} trade offer from **${this.getPlayerDisplayName(offererId)}**, as you're offering your card to someone else!`);
+                    throw new Error(`Can't ${decision} trade offer from **${this.getName(offererId)}**, as you're offering your card to someone else!`);
                 }
                 // Remove buttons from original trade offer
                 await interaction.message.edit({
@@ -1161,23 +1161,23 @@ export default class CandyLandGame extends AbstractGame<CandyLandGameState> {
                     const userCardDescriptor = this.getCardDescriptor(userCard.card);
                     this.state.cards[offererId] = {
                         card: userCard.card,
-                        log: [...offererCard.log, `traded with **${this.getPlayerDisplayName(userId)}** for ${userCardDescriptor}`]
+                        log: [...offererCard.log, `traded with **${this.getName(userId)}** for ${userCardDescriptor}`]
                     };
                     const offererCardDescriptor = this.getCardDescriptor(offererCard.card);
                     this.state.cards[userId] = {
                         card: offererCard.card,
-                        log: [...userCard.log, `traded with **${this.getPlayerDisplayName(offererId)}** for ${offererCardDescriptor}`]
+                        log: [...userCard.log, `traded with **${this.getName(offererId)}** for ${offererCardDescriptor}`]
                     };
                     // Notify both users
                     await interaction.editReply({
-                        content: `Accepted trade offer from **${this.getPlayerDisplayName(offererId)}**. You traded ${userCardDescriptor} for ${offererCardDescriptor}!`,
+                        content: `Accepted trade offer from **${this.getName(offererId)}**. You traded ${userCardDescriptor} for ${offererCardDescriptor}!`,
                         files: [new AttachmentBuilder((await this.renderCardDraw(offererCard.card)).toBuffer()).setName('trade.png')]
                     });
-                    await logger.log(`**${this.getPlayerDisplayName(userId)}** accepted trade offer from **${this.getPlayerDisplayName(offererId)}**`);
+                    await logger.log(`**${this.getName(userId)}** accepted trade offer from **${this.getName(offererId)}**`);
                     return {
                         dms: {
                             [offererId]: [{
-                                content: `**${this.getPlayerDisplayName(userId)}** accepted your trade offer. You traded ${offererCardDescriptor} for ${userCardDescriptor}!`,
+                                content: `**${this.getName(userId)}** accepted your trade offer. You traded ${offererCardDescriptor} for ${userCardDescriptor}!`,
                                 files: [new AttachmentBuilder((await this.renderCardDraw(userCard.card)).toBuffer()).setName('trade.png')]
                             }]
                         }
@@ -1186,11 +1186,11 @@ export default class CandyLandGame extends AbstractGame<CandyLandGameState> {
                     // Wipe the pending trade offer flag
                     delete offererCard.trade;
                     // Notify both users
-                    await interaction.editReply(`Declined trade offer from **${this.getPlayerDisplayName(offererId)}**, they have been notified.`);
-                    await logger.log(`**${this.getPlayerDisplayName(userId)}** declined trade offer from **${this.getPlayerDisplayName(offererId)}**`);
+                    await interaction.editReply(`Declined trade offer from **${this.getName(offererId)}**, they have been notified.`);
+                    await logger.log(`**${this.getName(userId)}** declined trade offer from **${this.getName(offererId)}**`);
                     return {
                         dms: {
-                            [offererId]: [`**${this.getPlayerDisplayName(userId)}** has declined your trade offer...`]
+                            [offererId]: [`**${this.getName(userId)}** has declined your trade offer...`]
                         }
                     };
                 } else {
@@ -1253,7 +1253,7 @@ export default class CandyLandGame extends AbstractGame<CandyLandGameState> {
                             components: buttons
                         }] : undefined
                     });
-                    await logger.log(`**${this.getPlayerDisplayName(userId)}** drew a card`);
+                    await logger.log(`**${this.getName(userId)}** drew a card`);
                     break;
                 }
                 case 'game:redraw': {
@@ -1306,7 +1306,7 @@ export default class CandyLandGame extends AbstractGame<CandyLandGameState> {
                             components: buttons
                         }] : undefined
                     });
-                    await logger.log(`**${this.getPlayerDisplayName(userId)}** re-drew a card`);
+                    await logger.log(`**${this.getName(userId)}** re-drew a card`);
                     break;
                 }
                 case 'game:trade': {
@@ -1353,22 +1353,22 @@ export default class CandyLandGame extends AbstractGame<CandyLandGameState> {
                         throw new Error('That player isn\'t in the game... Quit messing with me!');
                     }
                     if (this.isPlayerAtEnd(targetUserId)) {
-                        throw new Error(`**${this.getPlayerDisplayName(targetUserId)}** has already reached the end`);
+                        throw new Error(`**${this.getName(targetUserId)}** has already reached the end`);
                     }
                     if (this.state.cards[targetUserId]?.trade) {
-                        throw new Error(`**${this.getPlayerDisplayName(targetUserId)}** is currently offering their card to someone else...`);
+                        throw new Error(`**${this.getName(targetUserId)}** is currently offering their card to someone else...`);
                     }
                     // Set the trade target in the state
                     this.state.cards[userId].trade = targetUserId;
                     // Extend the trade offer
-                    await interaction.editReply(`Your trade offer has been sent to **${this.getPlayerDisplayName(targetUserId)}**!`);
-                    await logger.log(`**${this.getPlayerDisplayName(userId)}** proposed a trade with **${this.getPlayerDisplayName(targetUserId)}**`);
+                    await interaction.editReply(`Your trade offer has been sent to **${this.getName(targetUserId)}**!`);
+                    await logger.log(`**${this.getName(userId)}** proposed a trade with **${this.getName(targetUserId)}**`);
                     // TODO: Instruct them how to accept
                     // TODO: If this offer overrides another offer, send the other user a DM saying that the previous offer has been cancelled
                     return {
                         dms: {
                             [targetUserId]: [{
-                                content: `**${this.getPlayerDisplayName(userId)}** has sent you a trade offer! You won't see what the card is until you accept`,
+                                content: `**${this.getName(userId)}** has sent you a trade offer! You won't see what the card is until you accept`,
                                 components: [{
                                     type: ComponentType.ActionRow,
                                     components: [{

@@ -69,6 +69,14 @@ export interface MazeGameState extends AbstractGameState<'MAZE'> {
     trapOwners: Record<string, Snowflake>,
     players: Record<Snowflake, MazePlayerState>,
     lines: MazeLine[],
+    /**
+     * Current active punch-duel between multiple players.
+     */
+    duel?: {
+        userIds: Snowflake[],
+        /** The current wager per player, may increase in the case of draws. */
+        wager: number
+    }
     // TODO: Temp property to test features for next season
     usingBetaFeatures?: boolean
 }

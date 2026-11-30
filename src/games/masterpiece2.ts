@@ -335,7 +335,7 @@ export default class Masterpiece2Game extends AbstractGame<Masterpiece2GameState
                 // If the piece was forced by someone, refund their force item
                 if (forcedBy) {
                     this.incrementPlayerItem(forcedBy, 'force', 1);
-                    void logger.log(`Refunded force item to forcer **${this.getPlayerDisplayName(forcedBy)}**`);
+                    void logger.log(`Refunded force item to forcer **${this.getName(forcedBy)}**`);
                     // Notify the player
                     responseDMs[forcedBy] = [`Since _"${this.getPieceName(pieceId)}"_ somehow failed to be forced into auction this week, I've refunded your **${ITEM_NAMES['force']}** item. Sorry about that...`];
                 }
@@ -457,12 +457,8 @@ export default class Masterpiece2Game extends AbstractGame<Masterpiece2GameState
         }
     }
 
-    private getPlayerDisplayName(userId: Snowflake): string {
+    override getName(userId: Snowflake): string {
         return this.state.players[userId]?.displayName ?? '???';
-    }
-
-    private getJoinedDisplayNames(userIds: Snowflake[]): string {
-        return naturalJoin(userIds.map(id => this.getPlayerDisplayName(id)), { bold: true });
     }
 
     private getPlayerItems(userId: Snowflake): Partial<Record<Masterpiece2ItemType, number>> {
@@ -638,7 +634,7 @@ export default class Masterpiece2Game extends AbstractGame<Masterpiece2GameState
         if (owner === true) {
             return 'the museum';
         }
-        return this.getPlayerDisplayName(owner);
+        return this.getName(owner);
     }
 
     private getPieceIdsToBeSold(): string[] {
@@ -897,7 +893,7 @@ export default class Masterpiece2Game extends AbstractGame<Masterpiece2GameState
             // Write the display name
             context.fillStyle = 'white';
             context.font = 'italic 30px serif';
-            await this.drawTextCentered(context, this.getPlayerDisplayName(owner), ownerCenterX - 96, ownerCenterX + 96, ownerCenterY + 96);
+            await this.drawTextCentered(context, this.getName(owner), ownerCenterX - 96, ownerCenterX + 96, ownerCenterY + 96);
             context.font = 'italic 25px serif';
             await this.drawTextCentered(context, 'Owner', ownerCenterX - 96, ownerCenterX + 96, ownerCenterY + 128);
         }
@@ -967,7 +963,7 @@ export default class Masterpiece2Game extends AbstractGame<Masterpiece2GameState
             const textY = baseY + (0.7 * AVATAR_WIDTH);
             // Draw player name
             context.font = '20px serif';
-            await this.drawTextCentered(context, this.getPlayerDisplayName(userId), baseX, baseX + AVATAR_WIDTH * 3 + HORIZONTAL_MARGIN, textY);
+            await this.drawTextCentered(context, this.getName(userId), baseX, baseX + AVATAR_WIDTH * 3 + HORIZONTAL_MARGIN, textY);
             baseX += 3 * (AVATAR_WIDTH + HORIZONTAL_MARGIN);
             // Draw player avatar
             const avatar = toCircle(await imageLoader.loadAvatar(userId, 32));
@@ -1187,7 +1183,7 @@ export default class Masterpiece2Game extends AbstractGame<Masterpiece2GameState
             const votersRemaining = this.getNumRemainingVoters();
             if (votersRemaining > 0) {
                 const targetText = votersRemaining <= 3
-                    ? this.getJoinedDisplayNames(this.getRemainingVoters())
+                    ? this.getJoinedNames(this.getRemainingVoters())
                     : `**${votersRemaining}** players`;
                 return [{
                     content: `I'm still waiting on ${targetText} to vote on some art! If you vote I'll give you a free item`,
@@ -1389,7 +1385,7 @@ export default class Masterpiece2Game extends AbstractGame<Masterpiece2GameState
             return {
                 continueProcessing: true,
                 summary: {
-                    content: `**${this.getPlayerDisplayName(ownerId)}** sold their piece _"${this.getPieceName(pieceId)}"_ to the Museum of ${museumTopic} for **$${value}**, removing this piece from the game!`,
+                    content: `**${this.getName(ownerId)}** sold their piece _"${this.getPieceName(pieceId)}"_ to the Museum of ${museumTopic} for **$${value}**, removing this piece from the game!`,
                     files: [await this.renderAuction(pieceId, 'Museum Sale', `sold${randChoice('1', '2')}`)]
                 }
             };
@@ -1410,7 +1406,7 @@ export default class Masterpiece2Game extends AbstractGame<Masterpiece2GameState
                 this.incrementPlayerItem(userId, 'buy', 1);
                 return {
                     continueProcessing: true,
-                    summary: `**${this.getPlayerDisplayName(userId)}** tried to buy a random piece from the bank for **$${price}** with only **$${this.getPoints(userId)}** in hand... their **${ITEM_NAMES['buy']}** item was refunded`
+                    summary: `**${this.getName(userId)}** tried to buy a random piece from the bank for **$${price}** with only **$${this.getPoints(userId)}** in hand... their **${ITEM_NAMES['buy']}** item was refunded`
                 };
             }
             // Validate that there are any available pieces remaining
@@ -1420,7 +1416,7 @@ export default class Masterpiece2Game extends AbstractGame<Masterpiece2GameState
                 this.incrementPlayerItem(userId, 'buy', 1);
                 return {
                     continueProcessing: true,
-                    summary: `**${this.getPlayerDisplayName(userId)}** tried to buy a random piece from the bank for **$${price}**, yet there are no available pieces remaining...`
+                    summary: `**${this.getName(userId)}** tried to buy a random piece from the bank for **$${price}**, yet there are no available pieces remaining...`
                 };
             }
             // Assign the piece to this user and deduct points
@@ -1430,7 +1426,7 @@ export default class Masterpiece2Game extends AbstractGame<Masterpiece2GameState
             return {
                 continueProcessing: true,
                 summary: {
-                    content: `**${this.getPlayerDisplayName(userId)}** bought a random piece from the bank for **$${price}**. Presenting... _"${this.getPieceName(pieceId)}"_!`,
+                    content: `**${this.getName(userId)}** bought a random piece from the bank for **$${price}**. Presenting... _"${this.getPieceName(pieceId)}"_!`,
                     // TODO(2): Use special graphic for this render
                     files: [await this.renderAuction(pieceId, 'Direct Bank Purchase', 'bank')]
                 }
@@ -1482,7 +1478,7 @@ export default class Masterpiece2Game extends AbstractGame<Masterpiece2GameState
                 return {
                     continueProcessing: true,
                     summary: {
-                        content: `**${this.getPlayerDisplayName(userId)}** has purchased _"${this.getPieceName(pieceId)}"_ with the high offer of **$${maxValue}**!`,
+                        content: `**${this.getName(userId)}** has purchased _"${this.getPieceName(pieceId)}"_ with the high offer of **$${maxValue}**!`,
                         files: [await this.renderAuction(pieceId, 'Silent Auction', 'silent')]
                     }
                 };
@@ -1490,7 +1486,7 @@ export default class Masterpiece2Game extends AbstractGame<Masterpiece2GameState
                 return {
                     continueProcessing: true,
                     summary: {
-                        content: `${this.getJoinedDisplayNames(highBidders)} tied with a high offer of **$${maxValue}**, but **${this.getPlayerDisplayName(userId)}** acted the quickest. _"${this.getPieceName(pieceId)}"_ is theirs!`,
+                        content: `${this.getJoinedNames(highBidders)} tied with a high offer of **$${maxValue}**, but **${this.getName(userId)}** acted the quickest. _"${this.getPieceName(pieceId)}"_ is theirs!`,
                         files: [await this.renderAuction(pieceId, 'Silent Auction', 'silent')]
                     }
                 };

@@ -153,6 +153,10 @@ export default class ClassicGame extends AbstractGame<ClassicGameState> {
         return this.getSeasonCompletion() > 0.2 && this.getPoints(userId) > (this.getMaxPoints() * 0.9);
     }
 
+    override getName(userId: string): string {
+        return this.state.names[userId] ?? `Player ${userId}`;
+    }
+
     /**
      * @returns True if the player is within 10% of the goal
      */
@@ -531,10 +535,6 @@ export default class ClassicGame extends AbstractGame<ClassicGameState> {
         if (result) {
             return userIds[result.index];
         }
-    }
-
-    private getName(userId: Snowflake): string {
-        return this.state.names[userId] ?? userId;
     }
 
     private async createHomeStretchImage(medals: Record<Snowflake, Medals>): Promise<Buffer> {

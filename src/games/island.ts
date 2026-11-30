@@ -242,12 +242,8 @@ export default class IslandGame extends AbstractGame<IslandGameState> {
         }
     }
 
-    private getName(userId: Snowflake): string {
+    override getName(userId: Snowflake): string {
         return this.state.players[userId]?.displayName ?? userId;
-    }
-
-    private getJoinedNames(userIds: Snowflake[]): string {
-        return naturalJoin(userIds.map(id => this.getName(id)), { bold: true });
     }
 
     private isPlayerEliminated(userId: Snowflake): boolean {

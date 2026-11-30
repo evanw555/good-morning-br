@@ -1,7 +1,7 @@
 import { ActionRowData, AttachmentBuilder, GuildMember, Interaction, MessageActionRowComponentData, Snowflake } from "discord.js";
 import { DecisionProcessingResult, GamePlayerAddition, MessengerManifest, MessengerPayload, PrizeType, SeasonEndResults } from "../types";
 import { text } from "../util";
-import { getJoinedMentions } from "evanw555.js";
+import { getJoinedMentions, naturalJoin } from "evanw555.js";
 import { GameState } from "./types";
 
 export default abstract class AbstractGame<T extends GameState> {
@@ -193,6 +193,18 @@ export default abstract class AbstractGame<T extends GameState> {
 
     abstract updatePlayer(member: GuildMember): void
     abstract removePlayer(userId: Snowflake): void
+
+    /**
+     * @returns The display name for some player by ID.
+     */
+    abstract getName(userId: Snowflake): string;
+
+    /**
+     * @returns Naturally-joined, bold player display names.
+     */
+    getJoinedNames(userIds: Snowflake[]): string {
+        return naturalJoin(userIds, { bold: true });
+    }
 
     protected getStandardWelcomeMessages(userIds: Snowflake[]): MessengerPayload[] {
         if (userIds.length === 1) {
