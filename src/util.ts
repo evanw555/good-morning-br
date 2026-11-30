@@ -1,8 +1,9 @@
 import { APIEmbed, Message, Snowflake } from "discord.js";
-import { Canvas, Image, CanvasRenderingContext2D as NodeCanvasRenderingContext2D } from "canvas";
+import { Canvas, Image, CanvasRenderingContext2D as NodeCanvasRenderingContext2D, createCanvas } from "canvas";
 import OpenAI from 'openai';
 import { randChoice, randInt, LanguageGenerator } from "evanw555.js";
 import { AnonymousSubmission, GoodMorningConfig } from "./types";
+import { toCircle } from "node-canvas-utils";
 
 import { CONFIG, AUTH } from './constants';
 
@@ -403,4 +404,45 @@ export function getRelativeDotwCalendarDate(date: Date): string {
     const dotws: string[] = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
     // e.g. 3rd Thursday of November is "11/thu3"
     return `${date.getMonth() + 1}/${dotws[date.getDay()]}${n}`
+}
+
+// TODO: Move to common library
+export function toRingOfCircles(images: (Image | Canvas)[], options?: { expandCanvas?: boolean, baseRatio?: number }): Canvas {
+    // Validate there are any images at all
+    // If it's just one image, draw as circle
+    if (images.length === 1) {
+        return toCircle(images[0]);
+    }
+    // Circles should be two-thirds the width of the canvas
+    const maxImageWidth = Math.max(...images.map(i => Math.min(i.width, i.height)));
+    const baseRatio = options?.baseRatio ?? 0.5;
+    const ratio = baseRatio + (1 - baseRatio) * (2 / (images.length + 4));
+    let canvasWidth: number, circleWidth: number;
+    // If expanding canvas, keep circles the same size, but spread them out more as the number of images increase
+    if (options?.expandCanvas) {
+        circleWidth = maxImageWidth;
+        canvasWidth = Math.round(maxImageWidth / ratio);
+    }
+    // Otherwise, shrink circles to fit inside canvas, shrinking more as the number of images increases
+    else {
+        canvasWidth = maxImageWidth;
+        circleWidth = Math.round(ratio * canvasWidth);
+    }
+    const offset = (canvasWidth - circleWidth) / 2;
+    const n = images.length;
+    const canvas = createCanvas(canvasWidth, canvasWidth);
+    const c = canvas.getContext('2d');
+    // Draw the images evenly spaced around the center point
+    for (let i = 0; i < n; i++) {
+        const image = images[i];
+        const angle = (i / n) * Math.PI * 2
+            // Add 225 degrees just to shift it diagonally
+            + (1.25 * Math.PI);
+        const x = (canvasWidth / 2) + Math.round(offset * Math.cos(angle));
+        const y = (canvasWidth / 2) + Math.round(offset * Math.sin(angle));
+        // Draw the image at this coordinate
+        const circleImage = toCircle(image);
+        c.drawImage(circleImage, Math.round(x - (circleWidth / 2)), Math.round(y - (circleWidth / 2)), circleWidth, circleWidth);
+    }
+    return canvas;
 }

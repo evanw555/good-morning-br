@@ -1,11 +1,11 @@
 import canvas, { Canvas, CanvasRenderingContext2D, Image, createCanvas } from 'canvas';
 import { AttachmentBuilder, GuildMember, MessageFlags, Snowflake } from 'discord.js';
 import { getRankString, getNumberBetween, naturalJoin, randInt, shuffle, toLetterId, fromLetterId, AStarPathFinder, shuffleWithDependencies, toFixed, collapseRedundantStrings, chance, randChoice, findCycle, s, getSortedKeys, toMap } from 'evanw555.js';
-import { getTextLabel, toCircle, withDropShadow, withOutline } from "node-canvas-utils";
+import { getTextLabel, resize, toCircle, withDropShadow, withOutline } from "node-canvas-utils";
 import { DecisionProcessingResult, GamePlayerAddition, MessengerManifest, MessengerPayload, PrizeType } from "../types";
 import AbstractGame from "./abstract-game";
 import { MazeItemName, MazeLocation, MazeGameState, MazeLine, MazePlayerState } from './types';
-import { distance } from '../util';
+import { distance, toRingOfCircles } from '../util';
 
 import logger from '../logger';
 import imageLoader from '../image-loader';
@@ -388,11 +388,13 @@ export default class MazeGame extends AbstractGame<MazeGameState> {
                     context.arc((c + .5) * MazeGame.TILE_SIZE, (r + .5) * MazeGame.TILE_SIZE, MazeGame.TILE_SIZE / 4, 0, Math.PI * 2, false);
                     context.fill();
                 } else if (this.isTileType(r, c, TileType.BOULDER)) {
-                    context.fillStyle = 'dimgray';
-                    context.strokeStyle = 'black';
-                    context.lineWidth = 2;
-                    context.setLineDash([]);
-                    this.drawRandomPolygonOnTile(context, r, c);
+                    // context.fillStyle = 'dimgray';
+                    // context.strokeStyle = 'black';
+                    // context.lineWidth = 2;
+                    // context.setLineDash([]);
+                    // this.drawRandomPolygonOnTile(context, r, c);
+                    const boulderImage = await imageLoader.loadImage('assets/maze/boulder.png');
+                    await this.drawImageOnTile(context, boulderImage, r, c);
                 } else if (this.isTileType(r, c, TileType.COIN)) {
                     const coinValue = this.getCoinValueAtLocation({ r, c });
                     let coinImage: Image;
@@ -472,16 +474,39 @@ export default class MazeGame extends AbstractGame<MazeGameState> {
         // Render all "standard" lines (e.g. player steps) before rendering the players themselves
         this.renderLines(context, this.state.lines.filter(line => !line.over));
 
-        // Render all unfinished players (always render stunned players first so they're beneath others)
-        const renderOrderedUserIds = this.getUnfinishedPlayers().sort((a, b) => (this.isPlayerStunned(b) ? 1 : 0) - (this.isPlayerStunned(a) ? 1 : 0));
+        // Determine which tiles contain which players
+        const groupedPlayerLocations = this.getPlayerLocationsGroupedByTile();
+        // Sort the entries such that piles of players are rendered before (under) individual players
+        const sortedLocationEntries = getSortedKeys(Object.entries(groupedPlayerLocations), e => -e[1].length);
+        for (const [locationId, playersAtTile] of sortedLocationEntries) {
+            const location = MazeGame.parseLocationString(locationId);
+            if (location) {
+                // Just one player at tile, so render as normal
+                if (playersAtTile.length === 1) {
+                    // TODO: Render all motions blurs before rendering all avatars
+                    const userId = playersAtTile[0];
+                    await this.renderPlayerBlur(context, userId);
+                    await this.renderPlayer(context, userId);
+                }
+                // Multiple players at tile, so render in circle
+                else if (playersAtTile.length > 1) {
+                    // Sort such that stunned players are shown beneath others
+                    const sorted = getSortedKeys(playersAtTile, id => this.isPlayerStunned(id) ? 0 : 1);
+                    // TODO: Render all motions blurs before rendering all avatars
+                    // TODO: Render motion blur at all
+                    const ring = toRingOfCircles(await this.getPlayerRenders(sorted), { expandCanvas: true, baseRatio: 0.65 });
+                    this.drawImageAroundTile(context, ring, location.r, location.c)
+                }
+            }
+        }
         // Render the motion blurs first
-        for (const userId of renderOrderedUserIds) {
-            await this.renderPlayerBlur(context, userId);
-        }
-        // Render the main avatars afterward
-        for (const userId of renderOrderedUserIds) {
-            await this.renderPlayer(context, userId);
-        }
+        // for (const userId of renderOrderedUserIds) {
+        //     await this.renderPlayerBlur(context, userId);
+        // }
+        // // Render the main avatars afterward
+        // for (const userId of renderOrderedUserIds) {
+        //     await this.renderPlayer(context, userId);
+        // }
 
         // Render all "special" lines (e.g. warps, charges, traps) after rendering the players themselves
         this.renderLines(context, this.state.lines.filter(line => line.over));
@@ -677,7 +702,8 @@ export default class MazeGame extends AbstractGame<MazeGameState> {
                 const dr = d * displacement * Math.sin(theta);
                 const dc = d * displacement * Math.cos(theta);
                 context.globalAlpha = (0.75 - displacement) * 0.75; // alpha;
-                this.drawImageAroundTile(context, render, player.r + dr, player.c + dc);
+                const resized = resize(render, { width: Math.floor(render.width * (1 - 0.25 * displacement)) });
+                this.drawImageAroundTile(context, resized, player.r + dr, player.c + dc);
                 // Accelerate the displacement
                 displacement *= 1.4;
                 // Decay the alpha
@@ -740,9 +766,8 @@ export default class MazeGame extends AbstractGame<MazeGameState> {
         if (this.isPlayerStunned(userId) && !options?.hideX) {
             // If the player has pending decisions, show the stuns left; else just draw an X
             if (this.hasPendingDecisions(userId)) {
-                const stunsLabel = this.getTileLabel(this.getPlayerStuns(userId).toString(), `bold ${MazeGame.TILE_SIZE * .85}px arial`, 'red');
-                // TODO: This is a dumb hack to draw onto the center of this canvas, need proper util for this instead
-                this.drawImageOnTile(context, stunsLabel, 0, 0);
+                const stunsLabel = withOutline(this.getTileLabel(this.getPlayerStuns(userId).toString(), `bold ${MazeGame.TILE_SIZE * .85}px arial`, 'red'), { expandCanvas: true, thickness: Math.round(MazeGame.TILE_SIZE / 24), style: 'black' });
+                context.drawImage(stunsLabel, Math.round((canvas.width - stunsLabel.width) / 2), Math.round((canvas.height - stunsLabel.height) / 2));
             } else {
                 context.strokeStyle = 'red';
                 context.lineWidth = 2;
@@ -759,18 +784,26 @@ export default class MazeGame extends AbstractGame<MazeGameState> {
         return canvas;
     }
 
+    private async getPlayerRenders(userIds: Snowflake[]): Promise<Canvas[]> {
+        const renders: Canvas[] = [];
+        for (const userId of userIds) {
+            renders.push(await this.getPlayerRender(userId));
+        }
+        return renders;
+    }
+
     private getTileLabel(text: string, font: string, style: string): Canvas {
         return getTextLabel(text, { width: MazeGame.TILE_SIZE, height: MazeGame.TILE_SIZE, font, style }); 
     }
 
-    private drawImageOnTile(context: CanvasRenderingContext2D, image: Canvas, r: number, c: number): void {
+    private drawImageOnTile(context: CanvasRenderingContext2D, image: Canvas | Image, r: number, c: number): void {
         context.drawImage(image, c * MazeGame.TILE_SIZE, r * MazeGame.TILE_SIZE, MazeGame.TILE_SIZE, MazeGame.TILE_SIZE);
     }
 
-    private drawImageAroundTile(context: CanvasRenderingContext2D, image: Canvas, r: number, c: number): void {
+    private drawImageAroundTile(context: CanvasRenderingContext2D, image: Canvas | Image, r: number, c: number): void {
         const centerX = (c + 0.5) * MazeGame.TILE_SIZE;
         const centerY = (r + 0.5) * MazeGame.TILE_SIZE;
-        context.drawImage(image, centerX - (image.width / 2), centerY - (image.height / 2));
+        context.drawImage(image, Math.round(centerX - (image.width / 2)), Math.round(centerY - (image.height / 2)));
     }
 
     private drawRandomPolygonOnTile(context: CanvasRenderingContext2D, r: number, c: number, options?: { numVertices?: number, minRadius?: number, maxRadius?: number }): void {
@@ -1132,7 +1165,7 @@ export default class MazeGame extends AbstractGame<MazeGameState> {
                 return {
                     r: fromLetterId(match[1]),
                     c: parseInt(match[2]) - 1
-                }
+                };
             }
         }
     }
@@ -1145,6 +1178,17 @@ export default class MazeGame extends AbstractGame<MazeGameState> {
 
     private getPlayerLocationString(userId: string): string {
         return MazeGame.getLocationString(this.state.players[userId].r, this.state.players[userId].c);
+    }
+
+    private getPlayerLocationsGroupedByTile(): Record<string, Snowflake[]> {
+        const result: Record<string, Snowflake[]> = {};
+        for (const location of this.getAllLocations()) {
+            const players = this.getPlayersAtLocation(location);
+            if (players.length > 0) {
+                result[MazeGame.getLocationString(location.r, location.c)] = players;
+            }
+        }
+        return result;
     }
 
     // private refreshPlayerRanks(): void {
@@ -3730,7 +3774,7 @@ export default class MazeGame extends AbstractGame<MazeGameState> {
         }
     }
 
-    getAllLocations(): MazeLocation[] {
+    private getAllLocations(): MazeLocation[] {
         const results: MazeLocation[] = [];
         for (let r = 0; r < this.state.rows; r++) {
             for (let c = 0; c < this.state.columns; c++) {

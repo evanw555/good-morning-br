@@ -203,7 +203,7 @@ export default abstract class AbstractGame<T extends GameState> {
      * @returns Naturally-joined, bold player display names.
      */
     getJoinedNames(userIds: Snowflake[]): string {
-        return naturalJoin(userIds, { bold: true });
+        return naturalJoin(userIds.map(id => this.getName(id)), { bold: true });
     }
 
     protected getStandardWelcomeMessages(userIds: Snowflake[]): MessengerPayload[] {
