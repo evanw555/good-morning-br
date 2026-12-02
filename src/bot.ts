@@ -5296,8 +5296,8 @@ client.on('messageCreate', async (msg: OmitPartialGroupDMChannel<Message<boolean
                             await messenger.reply(msg, '**BEWARNED!** Since you didn\'t vote last time, you are on _voting probation_! This means I won\'t wait for your vote today, so vote quickly or else 🌚', { immediate: true });
                         }
                         // If we now have a multiple of some number of submissions (and it's currently the morning), notify the server
-                        if (numSubmissions % 3 === 0 && state.isMorning()) {
-                            await messenger.send(goodMorningChannel, languageGenerator.generate(`{!We now have|I've received|We're now at|I now count|Currently at|I have|Nice} **${numSubmissions}** {!submissions|submissions|entries}! `
+                        if ((numSubmissions % 3 === 0 || numSubmissions >= 10) && state.isMorning()) {
+                            await messenger.send(goodMorningChannel, languageGenerator.generate(`{!We now have|I've received|We're now at|I now count|Currently at|I have|Nice|We've got|We've reached} **${numSubmissions}** {!submissions|submissions|entries}! `
                                 + `{!DM me|Send me a DM with|Send me} a _${anonymousSubmissions.getPrompt()}_ before ${getSubmissionRevealTimestamp()} to {!participate|be included|join the fun|enter the contest|be a part of the contest|have a chance to win}`));
                         }
                         // This may be the user's first engagement, so refresh display name here
