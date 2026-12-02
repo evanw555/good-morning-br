@@ -1170,6 +1170,12 @@ export default class MazeGame extends AbstractGame<MazeGameState> {
         }
     }
 
+    private static parseLocationStrings(locations: string[] | Set<string>): MazeLocation[] {
+        return Array.from(locations)
+            .map(locationId => MazeGame.parseLocationString(locationId))
+            .filter(location => location) as MazeLocation[];
+    }
+
     private getPlayerLocation(userId: string): MazeLocation | undefined {
         if (userId in this.state.players) {
             return { r: this.state.players[userId].r, c: this.state.players[userId].c };
@@ -1902,7 +1908,7 @@ export default class MazeGame extends AbstractGame<MazeGameState> {
      */
     private isNextToDoorway(location: MazeLocation): boolean {
         for (const { r, c } of this.getAdjacentLocations(location)) {
-            if (this.isInBounds(r, c) && (MazeGame.getLocationString(r, c) in this.state.doorwayCosts)) {
+            if (this.isDoorway({ r, c })) {
                 return true;
             }
         }
@@ -2174,6 +2180,7 @@ export default class MazeGame extends AbstractGame<MazeGameState> {
         const player = this.state.players[userId];
         const newLocation = { r: player.r, c: player.c };
         const doorwaysToBeOpened: Set<string> = new Set();
+        const obstaclesToBePlaced: Set<string> = new Set();
         const playerPoints: number = player.points;
         let cost: number = 0;
 
@@ -2271,18 +2278,23 @@ export default class MazeGame extends AbstractGame<MazeGameState> {
             const [ dr, dc ] = OFFSETS_BY_DIRECTION[direction];
             const nr = newLocation.r + dr;
             const nc = newLocation.c + dc;
+            const newLocationId = MazeGame.getLocationString(nr, nc);
             if (this.isTileType(nr, nc, TileType.DOORWAY)) {
                 newLocation.r += dr;
                 newLocation.c += dc;
                 // Only warn if they haven't planned to open this doorway
-                if (!doorwaysToBeOpened.has(MazeGame.getLocationString(nr, nc))) {
-                    warnings.push(`⚠️ You aren't explicitly unlocking **${MazeGame.getLocationString(nr, nc)}**, so this cost estimate doesn't take into account the outcome of you paying to auto-unlock it.`);
+                if (!doorwaysToBeOpened.has(newLocationId)) {
+                    warnings.push(`⚠️ You aren't explicitly unlocking **${newLocationId}**, so this cost estimate doesn't take into account the outcome of you paying to auto-unlock it.`);
                 }
+            }
+            // Don't let players walk into previously to-be-placed obstacles
+            else if (obstaclesToBePlaced.has(newLocationId)) {
+                throw new Error(`You're placing an obstacle at **${newLocationId}**, so you can't move there!`);
             } else if (this.isWalkable(nr, nc)) {
                 newLocation.r += dr;
                 newLocation.c += dc;
             } else {
-                throw new Error('You cannot move there!');
+                throw new Error(`You cannot move to **${newLocationId}**!`);
             }
         };
 
@@ -2297,17 +2309,18 @@ export default class MazeGame extends AbstractGame<MazeGameState> {
             const shorthandLocation = MazeGame.parseLocationString(input);
             if (shorthandLocation) {
                 // Consider all doorways planned to be unlocked as openings
-                const openings = Array.from(doorwaysToBeOpened)
-                    .map(d => MazeGame.parseLocationString(d))
-                    .filter(d => d) as MazeLocation[];
+                const openings = MazeGame.parseLocationStrings(doorwaysToBeOpened);
                 // If the target location is a doorway, let them step into it (to support auto step-through)
                 if (this.isDoorway(shorthandLocation)) {
                     openings.push(shorthandLocation);
                 }
-                // Calculate the sequence of steps needed to get to the target location, considering these openings
-                const actions = this.getNextActionsToLocation(newLocation, shorthandLocation, { openings });
+                // Consider all obstacles to be placed
+                const obstacles = MazeGame.parseLocationStrings(obstaclesToBePlaced);
+                // Calculate the sequence of steps needed to get to the target location, considering these openings/obstacles
+                const actions = this.getNextActionsToLocation(newLocation, shorthandLocation, { openings, obstacles });
                 if (actions.length === 0) {
-                    throw new Error(`Cannot path from **${MazeGame.getLocationString(newLocation.r, newLocation.c)}** to **${input.toUpperCase()}**, maybe you forgot to unlock a door or something?`)
+                    const obstaclesText = (obstacles.length === 0) ? '' : ` after placing **${obstacles.length}** obstacle${s(obstacles.length)}`;
+                    throw new Error(`Cannot path from **${MazeGame.getLocationString(newLocation.r, newLocation.c)}** to **${input.toUpperCase()}**${obstaclesText}, maybe you forgot to unlock a door or something?`)
                 }
                 // Add the inputs and continue to processing them as though they were added directly by the player
                 inputs.unshift(...actions);
@@ -2365,7 +2378,9 @@ export default class MazeGame extends AbstractGame<MazeGameState> {
                     for (const { r, c } of this.getAdjacentLocationsOrOverride(newLocation, argLocation)) {
                         const sealableLocations: MazeLocation[] = [];
                         if (this.isSealable(r, c)) {
-                            sealableLocations.push({ r, c })
+                            sealableLocations.push({ r, c });
+                            // Consider this obstacle for future validation
+                            obstaclesToBePlaced.add(MazeGame.getLocationString(r, c));
                         }
                         if (!this.canAllPlayersReachGoal(sealableLocations)) {
                             throw new Error(`Using "seal" at **${MazeGame.getLocationString(newLocation.r, newLocation.c)}** would cause some players to become permanently trapped!`);
@@ -2384,6 +2399,10 @@ export default class MazeGame extends AbstractGame<MazeGameState> {
                     }
                     if (this.isGoal(argLocation.r, argLocation.c)) {
                         throw new Error(`You can\'t place a ${c} on the goal!`);
+                    }
+                    // If placing a boulder, consider this obstacle for future validation
+                    if (c === 'boulder') {
+                        obstaclesToBePlaced.add(arg);
                     }
                     // If placing over a coin, just increase that coin's value
                     if (c === 'coin' && this.isTileType(argLocation.r, argLocation.c, TileType.COIN)) {
@@ -3457,9 +3476,9 @@ export default class MazeGame extends AbstractGame<MazeGameState> {
         return this.searchToGoal(player.r, player.c, { addedOccupiedTileCost: 4 }).semanticSteps.slice(0, n);
     }
 
-    getNextActionsToLocation(from: MazeLocation, to: MazeLocation, options?: { openings?: MazeLocation[] }) {
+    getNextActionsToLocation(from: MazeLocation, to: MazeLocation, options?: { openings?: MazeLocation[], obstacles?: MazeLocation[] }) {
         // Treat player-occupied tiles as only a little costly to slightly distribute pathing (for players that are engaging)
-        return this.search(from, to, { addedOccupiedTileCost: 1, openings: options?.openings ?? [] }).semanticSteps;
+        return this.search(from, to, { addedOccupiedTileCost: 1, openings: options?.openings ?? [], obstacles: options?.obstacles ?? [] }).semanticSteps;
     }
 
     /**
