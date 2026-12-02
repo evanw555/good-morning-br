@@ -1062,21 +1062,22 @@ const sendGoodMorningMessage = async (): Promise<void> => {
                 + `At ${getSubmissionRevealTimestamp()}, I'll post them here anonymously and you'll all be voting on your favorites 😉`;
             await messenger.send(goodMorningChannel, text, { immediate: overriddenMessage !== undefined });
             // Also, let players know they can forfeit
+            // TODO: Disabling this for now, just telling users after they submit
             // TODO: Is it a problem that there's a delay here?
-            await sleep(5000);
-            await messenger.send(goodMorningChannel, {
-                content: 'If you won\'t be able to vote, then you can _forfeit_ to avoid the no-vote penalty. '
-                    + `Your _${prompt}_ will still be presented, but you won't be rewarded if you win big.`,
-                components: [{
-                    type: ComponentType.ActionRow,
-                    components: [{
-                        type: ComponentType.Button,
-                        style: ButtonStyle.Danger,
-                        customId: 'forfeit',
-                        label: 'Forfeit'
-                    }]
-                }]
-            });
+            // await sleep(5000);
+            // await messenger.send(goodMorningChannel, {
+            //     content: 'If you won\'t be able to vote, then you can _forfeit_ to avoid the no-vote penalty. '
+            //         + `Your _${prompt}_ will still be presented, but you won't be rewarded if you win big.`,
+            //     components: [{
+            //         type: ComponentType.ActionRow,
+            //         components: [{
+            //             type: ComponentType.Button,
+            //             style: ButtonStyle.Danger,
+            //             customId: 'forfeit',
+            //             label: 'Forfeit'
+            //         }]
+            //     }]
+            // });
             break;
         }
         case DailyEventType.GameDecision:
@@ -3888,45 +3889,15 @@ client.on('interactionCreate', async (interaction): Promise<void> => {
     }
     // Handle anonymous submission forfeiting
     if (interaction.isButton()) {
+        // TODO: We're not showing the button anymore, but keep this option here
         if (interaction.customId === 'forfeit') {
-            await interaction.reply({
-                ephemeral: true,
-                content: 'Are you sure you want to forfeit?',
-                components: [{
-                    type: ComponentType.ActionRow,
-                    components: [{
-                        type: ComponentType.Button,
-                        style: ButtonStyle.Danger,
-                        customId: 'forfeitConfirm',
-                        label: 'Yes, Forfeit'
-                    }]
-                }]
-            });
-            return;
-        } else if (interaction.customId === 'forfeitConfirm') {
             const userId: Snowflake = interaction.user.id;
             await interaction.deferReply({ ephemeral: true });
             if (state.hasAnonymousSubmissions()) {
                 const anonymousSubmissions = state.getAnonymousSubmissions();
-                // If voting has started, notify and abort
-                if (anonymousSubmissions.getPhase() !== 'submissions') {
-                    await interaction.editReply('You can\'t forfeit now, it\'s too late! Now please vote.');
-                    return;
-                }
-                // If they haven't submitted anything, notify and abort
-                if (!anonymousSubmissions.isSubmitter(userId)) {
-                    await interaction.editReply('Why are you trying to forfeit? You haven\'t even submitted anything!');
-                    return;
-                }
-                // Add the player to the forefeiters list if they're not already on it
-                if (anonymousSubmissions.hasUserForfeited(userId)) {
-                    await interaction.editReply(languageGenerator.generate('{!Uhhh|Erm|Um}... you\'ve already forfeited, {!bonehead|blockhead|silly}.'));
-                } else {
-                    anonymousSubmissions.addForfeiter(userId);
-                    await interaction.editReply('You have forfeited today\'s contest. This cannot be undone. You will still be able to vote, though.');
-                    await logger.log(`**${state.getPlayerDisplayName(userId)}** has forfeited!`);
-                }
+                const response = anonymousSubmissions.handleForfeit(userId);
                 await dumpState();
+                await interaction.editReply(response);
             } else {
                 await interaction.editReply('You can\'t forfeit right now!');
             }
@@ -5298,36 +5269,45 @@ client.on('messageCreate', async (msg: OmitPartialGroupDMChannel<Message<boolean
                     await messenger.reply(msg, text);
                 });
             } else if (anonymousSubmissions.isSubmissionsPhase()) {
-                const redoSubmission: boolean = anonymousSubmissions.isSubmitter(userId);
-                // Add the submission
-                try {
-                    anonymousSubmissions.addSubmission(userId, toSubmission(msg));
-                } catch (err) {
-                    await messenger.reply(msg, (err as Error).message);
-                    return;
+                // Handle forfeits
+                if (msg.content.toLowerCase() === 'forfeit') {
+                    const response = anonymousSubmissions.handleForfeit(userId);
+                    await dumpState();
+                    await messenger.reply(msg, response);
                 }
-                // Reply to the player via DM to let them know their submission was received
-                const numSubmissions: number = anonymousSubmissions.getNumSubmissions();
-                if (redoSubmission) {
-                    await messenger.reply(msg, 'Thanks for the update, I\'ll use this submission instead of your previous one.');
-                } else {
-                    await messenger.reply(msg, 'Thanks for your submission!');
-                    // If the user is on probation, warn them about it
-                    if (state.isPlayerOnVotingProbation(userId)) {
-                        await messenger.reply(msg, '**BEWARNED!** Since you didn\'t vote last time, you are on _voting probation_! This means I won\'t wait for your vote today, so vote quickly or else 🌚', { immediate: true });
+                // Handle submissions
+                else {
+                    const redoSubmission: boolean = anonymousSubmissions.isSubmitter(userId);
+                    // Add the submission
+                    try {
+                        anonymousSubmissions.addSubmission(userId, toSubmission(msg));
+                    } catch (err) {
+                        await messenger.reply(msg, (err as Error).message);
+                        return;
                     }
-                    // If we now have a multiple of some number of submissions (and it's currently the morning), notify the server
-                    if (numSubmissions % 3 === 0 && state.isMorning()) {
-                        await messenger.send(goodMorningChannel, languageGenerator.generate(`{!We now have|I've received|We're now at|I now count|Currently at|I have|Nice} **${numSubmissions}** {!submissions|submissions|entries}! `
-                            + `{!DM me|Send me a DM with|Send me} a _${anonymousSubmissions.getPrompt()}_ before ${getSubmissionRevealTimestamp()} to {!participate|be included|join the fun|enter the contest|be a part of the contest|have a chance to win}`));
+                    // Reply to the player via DM to let them know their submission was received
+                    const numSubmissions: number = anonymousSubmissions.getNumSubmissions();
+                    if (redoSubmission) {
+                        await messenger.reply(msg, 'Thanks for the update, I\'ll use this submission instead of your previous one.');
+                    } else {
+                        await messenger.reply(msg, 'Thanks for your submission! Say "forfeit" now if you want to participate without voting');
+                        // If the user is on probation, warn them about it
+                        if (state.isPlayerOnVotingProbation(userId)) {
+                            await messenger.reply(msg, '**BEWARNED!** Since you didn\'t vote last time, you are on _voting probation_! This means I won\'t wait for your vote today, so vote quickly or else 🌚', { immediate: true });
+                        }
+                        // If we now have a multiple of some number of submissions (and it's currently the morning), notify the server
+                        if (numSubmissions % 3 === 0 && state.isMorning()) {
+                            await messenger.send(goodMorningChannel, languageGenerator.generate(`{!We now have|I've received|We're now at|I now count|Currently at|I have|Nice} **${numSubmissions}** {!submissions|submissions|entries}! `
+                                + `{!DM me|Send me a DM with|Send me} a _${anonymousSubmissions.getPrompt()}_ before ${getSubmissionRevealTimestamp()} to {!participate|be included|join the fun|enter the contest|be a part of the contest|have a chance to win}`));
+                        }
+                        // This may be the user's first engagement, so refresh display name here
+                        // TODO: is there a better, more unified way to do this?
+                        state.setPlayerDisplayName(userId, await getDisplayName(userId));
+                        await logger.log(`Received submission from player **${state.getPlayerDisplayName(userId)}${state.isPlayerOnVotingProbation(userId) ? ' (PROBATION)' : ''}**, `
+                            + `now at **${numSubmissions}** submissions`);
                     }
-                    // This may be the user's first engagement, so refresh display name here
-                    // TODO: is there a better, more unified way to do this?
-                    state.setPlayerDisplayName(userId, await getDisplayName(userId));
-                    await logger.log(`Received submission from player **${state.getPlayerDisplayName(userId)}${state.isPlayerOnVotingProbation(userId) ? ' (PROBATION)' : ''}**, `
-                        + `now at **${numSubmissions}** submissions`);
+                    await dumpState();
                 }
-                await dumpState();
             } else {
                 await messenger.reply(msg, 'It\'s a little too late to submit something!');
             }

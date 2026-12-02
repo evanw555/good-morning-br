@@ -153,6 +153,32 @@ export class AnonymousSubmissionsState {
         this.data.forfeiters.push(userId);
     }
 
+    removeForfeiter(userId: Snowflake) {
+        this.data.forfeiters = this.data.forfeiters.filter(id => id !== userId);
+    }
+
+    /**
+     * Validate and process a forfeit toggle for some user.
+     */
+    handleForfeit(userId: Snowflake): string {
+        // Only toggle forfeits during the submissions phase
+        if (this.getPhase() !== 'submissions') {
+            return 'You can\'t forfeit now, it\'s too late! Now please vote.';
+        }
+        // Only toggle forfeits for submitters
+        if (!this.isSubmitter(userId)) {
+            return 'Why are you trying to forfeit? You haven\'t even submitted anything!';
+        }
+        // If already forfeited, un-forfeit
+        if (this.hasUserForfeited(userId)) {
+            this.removeForfeiter(userId);
+            return 'Forfeit undone, just say "forfeit" again to forfeit';
+        }
+        // Otherwise, confirm forfeit
+        this.addForfeiter(userId);
+        return 'You\'ve forfeited. I\'ll present your submission and award you participation points even if you don\'t vote. Say "forfeit" to undo this.';
+    }
+
     getRootSubmissionMessage(): Snowflake {
         if (!this.data.rootSubmissionMessage) {
             throw new Error('The root submission message ID doesn\'t exist!');
