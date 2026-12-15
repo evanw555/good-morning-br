@@ -1,5 +1,5 @@
 import canvas, { Canvas, CanvasRenderingContext2D, Image, createCanvas } from 'canvas';
-import { AttachmentBuilder, GuildMember, MessageFlags, Snowflake } from 'discord.js';
+import { AttachmentBuilder, ButtonStyle, ComponentType, GuildMember, MessageFlags, Snowflake } from 'discord.js';
 import { getRankString, getNumberBetween, naturalJoin, randInt, shuffle, toLetterId, fromLetterId, AStarPathFinder, shuffleWithDependencies, toFixed, collapseRedundantStrings, chance, randChoice, findCycle, s, getSortedKeys, toMap } from 'evanw555.js';
 import { getTextLabel, resize, toCircle, withDropShadow, withOutline } from "node-canvas-utils";
 import { DecisionProcessingResult, GamePlayerAddition, MessengerManifest, MessengerPayload, PrizeType } from "../types";
@@ -42,7 +42,11 @@ const ITEM_NAME_RECORD: Record<MazeItemName, boolean> = {
     key: true,
     star: true,
     charge: true,
-    blink: true
+    blink: true,
+    blueshell: true,
+    dynamite: true,
+    tollbooth: true,
+    leap: true
 };
 const ITEM_NAMES: MazeItemName[] = Object.keys(ITEM_NAME_RECORD) as MazeItemName[];
 const VALID_ITEMS: Set<string> = new Set(ITEM_NAMES);
@@ -65,7 +69,11 @@ const ACTION_SYMBOLS: Record<ActionName, string> = {
     key: '🔑',
     star: '⭐',
     charge: '🏈',
-    blink: '👁️'
+    blink: '👁️',
+    blueshell: '🔵',
+    dynamite: '🧨',
+    tollbooth: '💳',
+    leap: '🐸'
 };
 
 interface PathingOptions {
@@ -173,9 +181,20 @@ export default class MazeGame extends AbstractGame<MazeGameState> {
             public: [{
                 content: 'Reminder! You have until tomorrow morning to pick your actions',
                 files: [await this.renderStateAttachment()]
-            }, {
-                content: 'DM what you plan on doing (e.g. "b12 punch" to walk to B12 then punch), or DM me "help" if you need help'
             }]
+            // TODO: Add help menu and FAQ
+            // {
+            //     content: 'DM what you plan on doing, click here for help',
+            //     components: [{
+            //         type: ComponentType.ActionRow,
+            //         components: [{
+            //             type: ComponentType.Button,
+            //             label: 'Help',
+            //             style: ButtonStyle.Primary,
+            //             customId: 'game:help'
+            //         }]
+            //     }]
+            // }]
         };
     }
 
@@ -1080,20 +1099,23 @@ export default class MazeGame extends AbstractGame<MazeGameState> {
             return [];
         }
         // "Good" items are just any item that's not a trap (award boulders/traps if the player is finished)
-        const goodItems: MazeItemName[] = this.isPlayerFinished(userId) ? ['boulder', 'trap'] : ITEM_NAMES.filter(item => item !== 'trap');
+        const goodItems: MazeItemName[] = this.isPlayerFinished(userId) ? ['boulder', 'trap', 'dynamite'] : ITEM_NAMES.filter(item => item !== 'trap');
         switch (type) {
             case 'submissions1':
             case 'submissions1-tied':
-                // For first place, let the user pick between two random "good" items
-                return this.offerItems(userId, shuffle(goodItems).slice(0, 2), intro);
+                // For first place, let the user pick between three random "good" items
+                return this.offerItems(userId, shuffle(goodItems).slice(0, 3), intro);
             case 'submissions2':
             case 'submissions2-tied':
-                // For second place, award a random "good" item
-                return this.awardItem(userId, randChoice(...goodItems), intro);
+                // For second place, let the user pick between two random "good" items
+                return this.offerItems(userId, shuffle(goodItems).slice(0, 2), intro);
             case 'submissions3':
             case 'submissions3-tied':
+                // For third place, award a random "good" item
+                return this.awardItem(userId, randChoice(...goodItems), intro);
             case 'streak':
             case 'nightmare':
+                // Award a trap for streaks and nightmares
                 return this.awardItem(userId, 'trap', intro);
         }
     }
@@ -1149,7 +1171,15 @@ export default class MazeGame extends AbstractGame<MazeGameState> {
                 + 'There must be a path to the target location and it must be directly up, down, left, or right from you.',
             blink: 'You can use `blink` to teleport to any location in your line-of-sight at the time of use (e.g. `blink:b12` to blink to location `b12`). '
                 + 'When you blink, some of your coins will fall out of your pockets (roughly **1** point per **4** tiles) and you\'ll be knocked out. '
-                + 'If you try to blink somewhere that happens to be out of sight, then the item won\'t be consumed.'
+                + 'If you try to blink somewhere that happens to be out of sight, then the item won\'t be consumed.',
+            blueshell: 'You can summon a blue shell that will chase the player closest to the goal, trampling players it moves past. '
+                + 'Once it reaches its target, it will explode in a **2-tile radius** and steal coins from any player within.',
+            dynamite: 'You can place a stack of dynamite somewhere on the map e.g. `dynamite:b12`. The dynamite will start at **20** and tick down '
+                + 'to zero once per action, at which point it will explode in a **3-tile** radius, destroying boulders, possibly doorways, and less possibly walls. '
+                + 'Tiles closer to the dynamite have a higher chance of being desroyed. Coins will be stolen from players caught in the explosion, and it will create spreadable fire.',
+            tollbooth: 'You can place a tollbooth somewhere on the map e.g. `tollbooth:b12`. Any player who walks past it (other than yourself) will pay a toll directly to you. '
+                + 'The toll starts at **$5** and is reduced by **$1** each time the toll is paid.',
+            leap: 'You can leap **2** tiles away e.g. `leap:b12`. You can leap over boulders and other players, and can be chained so that you will auto-leap if you land behind another player/boulder.'
         };
         return itemInstructions[item] ?? 'Not sure what this item is, I don\'t recognize it. Please reach out to the admin!';
     }
@@ -2402,7 +2432,7 @@ export default class MazeGame extends AbstractGame<MazeGameState> {
                     }
                     // If placing a boulder, consider this obstacle for future validation
                     if (c === 'boulder') {
-                        obstaclesToBePlaced.add(arg);
+                        obstaclesToBePlaced.add(MazeGame.getLocationString(argLocation.r, argLocation.c));
                     }
                     // If placing over a coin, just increase that coin's value
                     if (c === 'coin' && this.isTileType(argLocation.r, argLocation.c, TileType.COIN)) {
@@ -3321,7 +3351,12 @@ export default class MazeGame extends AbstractGame<MazeGameState> {
                             }
                         }
                         return true;
-                    }
+                    },
+                    // TODO: Finish this
+                    blueshell: () => { return true; },
+                    dynamite: () => { return true; },
+                    tollbooth: () => { return true; },
+                    leap: () => { return true; },
                 };
 
                 if (this.isPlayerStunned(userId)) {
