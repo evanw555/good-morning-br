@@ -116,12 +116,13 @@ export class WordleFocusGame extends AbstractFocusHandler {
         for (let i = 0; i < NUM_LETTERS; i++) {
             const letter = guess[i];
             const isGreen = puzzle.solution[i] === letter;
-            const isNewLetterInThisColumn = !puzzle.guesses.some(g => puzzle.solution[i] === g[i]);
+            const isNewLetterInThisColumn = !puzzle.guesses.some(g => puzzle.solution[i] === g.text[i]);
             // If it's a new green
             if (isGreen && isNewLetterInThisColumn) {
                 newGreens++;
             }
             // If it's a new yellow
+            // TODO: This needs to consider how many of this letter there actually are (for example, too many yellows, or it appears elsewhere in the guess as a green)
             const isYellow = !isGreen && puzzle.solution.includes(letter);
             const isNewLetter = !puzzle.guesses.some(g => g.text.includes(letter));
             if (isYellow && isNewLetter) {
@@ -156,7 +157,7 @@ export class WordleFocusGame extends AbstractFocusHandler {
 
     static async renderWordleState(puzzle: WordlePuzzle, options?: { hiScores: Record<Snowflake, number> }): Promise<Buffer> {
         const NUM_LETTERS = puzzle.solution.length;
-        const NUM_COLUMNS = NUM_LETTERS + (options ? 3 : 0);
+        const NUM_COLUMNS = NUM_LETTERS + (options ? 4 : 0);
         const NUM_GUESSES = puzzle.guesses.length;
         const NUM_ROWS = NUM_GUESSES; // + (options ? 1 : 0);
         const TILE_SIZE = 48;
@@ -264,7 +265,7 @@ export class WordleFocusGame extends AbstractFocusHandler {
             await drawAvatar(userId, NUM_LETTERS, i);
             // Render score on the side
             const scoreLabel = getTextLabel(`${subtotal} x ${mult} = ${total}`, {
-                width: TILE_SIZE * 2,
+                width: TILE_SIZE * 3 + TILE_MARGIN * 2,
                 height: TILE_SIZE,
                 align: 'left',
                 style: 'red'
