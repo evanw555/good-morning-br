@@ -301,6 +301,31 @@ export default class GoodMorningState {
         return newStreakUsers;
     }
 
+    getPlayerStreak(userId: Snowflake): number {
+        return this.getPlayer(userId)?.streak ?? 0;
+    }
+
+    /**
+     * Update all player streaks based on today's activity.
+     * If a player has earned any points, increment streak by one day.
+     * Otherwise, wipe their streak.
+     */
+    incrementPlayerStreaks() {
+        for (const userId of this.getPlayers()) {
+            if (this.getPointsEarnedToday(userId) > 0) {
+                this.getOrCreatePlayer(userId).streak = this.getPlayerStreak(userId) + 1;
+                // TODO: Temp logic to populate this based on activity counter (DELETE AFTER RUNNING ONCE)
+                const activityStreak = this.getPlayerActivity(userId).getStreak();
+                if (activityStreak > this.getPlayerStreak(userId)) {
+                    this.getOrCreatePlayer(userId).streak = activityStreak;
+                    void logger.log(`Filled in **${this.getPlayerDisplayName(userId)}'s** streak as **${activityStreak}**`);
+                }
+            } else {
+                delete this.getOrCreatePlayer(userId).streak;
+            }
+        }
+    }
+
     isPlayerMuted(userId: Snowflake): boolean {
         return this.getPlayer(userId)?.muted ?? false;
     }

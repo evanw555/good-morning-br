@@ -2292,11 +2292,15 @@ const TIMEOUT_CALLBACKS: Record<TimeoutType, (arg?: any) => Promise<void>> = {
             }
         }
 
-        // Update player activity counters (this can only be done after all things which can possibly award points)
-        const newStreakUsers: Snowflake[] = state.incrementPlayerActivities();
-        // Award prizes to all players who just achieved full streaks
-        for (const userId of newStreakUsers) {
-            await awardPrize(userId, 'streak', `Thank you for bringing us Good Morning cheer for **${ActivityTracker.CAPACITY}** consecutive days`);
+        // Update player activity and streak counters (this can only be done after all things which can possibly award points)
+        state.incrementPlayerActivities();
+        state.incrementPlayerStreaks();
+        // Award prizes to all players who are at a 10-day (or 20, 30, etc...) streak
+        for (const userId of state.getPlayers()) {
+            const streak = state.getPlayerStreak(userId);
+            if (streak > 0 && (streak % 10) === 0) {
+                await awardPrize(userId, 'streak', `Thank you for bringing us Good Morning cheer for **${streak}** consecutive days`);
+            }
         }
 
         // Apply casual season handicap streak bonuses

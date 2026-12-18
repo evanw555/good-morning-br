@@ -140,6 +140,8 @@ export interface PlayerState {
     muted?: true,
     votingProbation?: true,
     activity?: string,
+    /** How many days in a row this player has participated. */
+    streak?: number,
     multiplier?: number,
     deductions?: number,
     daysSinceLastGoodMorning?: number,
