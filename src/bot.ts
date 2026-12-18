@@ -4620,7 +4620,7 @@ const processCommands = async (msg: OmitPartialGroupDMChannel<Message<boolean>>)
                     solution: word,
                     guesses: []
                 };
-                await msg.reply('Game begin!');
+                await msg.reply(`Game begin! **${word.length}** letters`);
             }
         } else if (sanitizedText.includes('wheel of fortune')) {
             tempWOF = await getNewWheelOfFortuneRound() ?? null;

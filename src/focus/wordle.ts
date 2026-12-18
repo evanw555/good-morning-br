@@ -156,12 +156,12 @@ export class WordleFocusGame extends AbstractFocusHandler {
 
     static async renderWordleState(puzzle: WordlePuzzle, options?: { hiScores: Record<Snowflake, number> }): Promise<Buffer> {
         const NUM_LETTERS = puzzle.solution.length;
-        const NUM_COLUMNS = NUM_LETTERS + (options ? 1 : 0);
+        const NUM_COLUMNS = NUM_LETTERS + (options ? 3 : 0);
         const NUM_GUESSES = puzzle.guesses.length;
-        const NUM_ROWS = NUM_GUESSES + (options ? 1 : 0);
+        const NUM_ROWS = NUM_GUESSES; // + (options ? 1 : 0);
         const TILE_SIZE = 48;
         const TILE_MARGIN = 4;
-        const WIDTH = NUM_COLUMNS * TILE_SIZE + (NUM_COLUMNS + 3) * TILE_MARGIN;
+        const WIDTH = NUM_COLUMNS * TILE_SIZE + (NUM_COLUMNS + 1) * TILE_MARGIN;
         const HEIGHT = NUM_ROWS * TILE_SIZE + NUM_ROWS * TILE_MARGIN;
         const c = canvas.createCanvas(WIDTH, HEIGHT);
         const context = c.getContext('2d');
@@ -176,14 +176,14 @@ export class WordleFocusGame extends AbstractFocusHandler {
             letterOwners.push(null);
         }
         let winnerId: Snowflake | null = null;
-        const currentPlayerScores: Record<Snowflake, number> = {};
 
         const drawAvatar = async (userId: Snowflake, xIndex: number, yIndex: number) => {
             if (options) {
                 try {
                     const avatar = await imageLoader.loadAvatar(userId, 64);
                     // If this wasn't the player's high score, render their avatar faintly
-                    const isHiScore = currentPlayerScores[userId] === options.hiScores[userId];
+                    const currentScore = Math.max(0, ...puzzle.guesses.filter(g => g.userId === userId).map(g => g.score.total));
+                    const isHiScore = currentScore === options.hiScores[userId];
                     context.globalAlpha = isHiScore ? 1 : 0.5;
                     context.drawImage(avatar,
                         TILE_MARGIN + xIndex * (TILE_SIZE + TILE_MARGIN),
@@ -219,13 +219,6 @@ export class WordleFocusGame extends AbstractFocusHandler {
             const { text, userId, score } = puzzle.guesses[i];
             const { newGreens, newYellows, solve, mult, subtotal, total } = score;
             const y = TILE_MARGIN + i * (TILE_SIZE + TILE_MARGIN);
-            // Generally, there should only be one guess per player, but this handles players with multiple guesses just in case...
-            currentPlayerScores[userId] = (currentPlayerScores[userId] ?? 0) + 1;
-            // If this was the winning guess, set them as the winner
-            if (text === puzzle.solution) {
-                winnerId = userId;
-                currentPlayerScores[userId]++;
-            }
             // Determine the which solution letters remain and what quantities
             const remainingLetters: Record<string, number> = {};
             for (let j = 0; j < NUM_LETTERS; j++) {
@@ -244,7 +237,6 @@ export class WordleFocusGame extends AbstractFocusHandler {
                     // If this letter hasn't been claimed yet, claim it for this user
                     if (letterOwners[j] === null) {
                         letterOwners[j] = userId;
-                        currentPlayerScores[userId]++;
                     }
                 } else if (remainingLetters[letter]) {
                     context.fillStyle = 'goldenrod';
