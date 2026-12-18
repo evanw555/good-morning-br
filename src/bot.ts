@@ -4073,11 +4073,14 @@ const processCommands = async (msg: OmitPartialGroupDMChannel<Message<boolean>>)
             await msg.reply('Incorrect length!');
             return;
         }
-        // Get progress of this guess in relation to the current state of the puzzle
-        const progress = WordleFocusGame.getProgressOfGuess(tempWordle, guess);
+        // Get score of this guess in relation to the current state of the puzzle
+        const score = WordleFocusGame.getGuessScore(tempWordle, guess);
         // Add this guess
-        tempWordle.guesses.push(guess);
-        tempWordle.guessOwners.push(msg.author.id);
+        tempWordle.guesses.push({
+            text: guess,
+            userId: msg.author.id,
+            score
+        });
         // If this guess is correct, end the game
         if (tempWordle.solution === guess) {
             await msg.reply({
@@ -4093,8 +4096,7 @@ const processCommands = async (msg: OmitPartialGroupDMChannel<Message<boolean>>)
                 const word = words[0].toUpperCase();
                 tempWordle = {
                     solution: word,
-                    guesses: [],
-                    guessOwners: []
+                    guesses: []
                 };
             } else {
                 await msg.channel.send(`Couldn't find a word of length **${newPuzzleLength}**, aborting...`);
@@ -4104,7 +4106,7 @@ const processCommands = async (msg: OmitPartialGroupDMChannel<Message<boolean>>)
         }
         // Otherwise, reply with updated state
         await msg.reply({
-            content: `Guess ${tempWordle.guesses.length}, you revealed ${progress || 'no'} new letter(s)!`,
+            content: `Guess ${tempWordle.guesses.length}, you revealed ${score.newGreens || 'no'} new letter(s)!`,
             files: [
                 new AttachmentBuilder(await WordleFocusGame.renderWordleState(tempWordle)).setName('wordle.png')
             ]
@@ -4616,8 +4618,7 @@ const processCommands = async (msg: OmitPartialGroupDMChannel<Message<boolean>>)
                 const word = words[0].toUpperCase();
                 tempWordle = {
                     solution: word,
-                    guesses: [],
-                    guessOwners: []
+                    guesses: []
                 };
                 await msg.reply('Game begin!');
             }

@@ -103,8 +103,7 @@ export async function getRandomFocusGame(): Promise<FocusGameState> {
             scores: {},
             puzzle: {
                 solution: wordleWords[0].toUpperCase(),
-                guesses: [],
-                guessOwners: []
+                guesses: []
             }
         };
     }

@@ -11,6 +11,7 @@ import { CONFIG } from '../constants';
 import imageLoader from '../image-loader';
 import controller from '../controller';
 import logger from '../logger';
+import { getTextLabel } from 'node-canvas-utils';
 
 export class WordleFocusGame extends AbstractFocusHandler {
     override async getGoodMorningMessage(intro: string): Promise<MessengerPayload> {
@@ -49,7 +50,7 @@ export class WordleFocusGame extends AbstractFocusHandler {
         }
 
         // If this user hasn't guessed yet for this puzzle, process their guess
-        if (!puzzle.guessOwners.includes(userId)) {
+        if (!puzzle.guesses.some(g => g.userId === userId)) {
             const wordleGuess = message.content.trim().toUpperCase();
             // Ignore this guess if it isn't one single word
             if (!wordleGuess.match(/^[A-Z]+$/)) {
@@ -65,21 +66,22 @@ export class WordleFocusGame extends AbstractFocusHandler {
                 await messenger.reply(message, `Try again but with a **${puzzle.solution.length}**-letter word`);
                 return;
             }
-            // Get progress of this guess in relation to the current state of the puzzle
-            const progress = WordleFocusGame.getProgressOfGuess(puzzle, wordleGuess);
+            // Get score of this guess in relation to the current state of the puzzle
+            const score = WordleFocusGame.getGuessScore(puzzle, wordleGuess);
             // Add this guess
-            puzzle.guesses.push(wordleGuess);
-            puzzle.guessOwners.push(userId);
+            puzzle.guesses.push({
+                text: wordleGuess,
+                userId,
+                score
+            });
             // If this guess is correct, end the game
-            if (puzzle.solution === wordleGuess) {
+            if (score.solve) {
                 // Wipe the round data to prevent further action until the next round starts (race conditions)
                 delete wordle.puzzle;
                 // Set this user as the blacklisted user for next round
                 wordle.blacklistedUserId = userId;
-                // Determine this user's score (1 default + 1 for each new tile + 1 for winning)
-                // We must do this before we show the solved puzzle so their hi-score is reflected accurately.
-                const score = CONFIG.defaultAward * (2 + progress);
-                wordle.scores[userId] = Math.max(wordle.scores[userId] ?? 0, score);
+                // Update this player's max score
+                wordle.scores[userId] = Math.max(wordle.scores[userId] ?? 0, score.total);
                 // Notify the channel
                 await messenger.reply(message, {
                     content: 'Congrats, you\'ve solved the puzzle!',
@@ -87,24 +89,56 @@ export class WordleFocusGame extends AbstractFocusHandler {
                         hiScores: wordle.scores
                     })).setName('wordle.png')]
                 });
-                await messenger.send(message.channel, `Count how many times your avatar appears, that's your score ${CONFIG.defaultGoodMorningEmoji}`);
+                await messenger.send(message.channel, `If your avatar is crossed out, try again to beat your high score ${CONFIG.defaultGoodMorningEmoji}`);
                 // Schedule the next round
                 const wordleRestartDate = new Date();
-                wordleRestartDate.setMinutes(wordleRestartDate.getMinutes() + randInt(5, 25));
+                wordleRestartDate.setMinutes(wordleRestartDate.getMinutes() + randInt(5, 15, 2));
                 await timeoutManager.registerTimeout(TimeoutType.FocusCustom, wordleRestartDate, { pastStrategy: PastTimeoutStrategy.Delete});
             } else {
-                // Determine this user's score (1 default + 1 for each new tile)
-                const score = CONFIG.defaultAward * (1 + progress);
-                wordle.scores[userId] = Math.max(wordle.scores[userId] ?? 0, score);
+                // Update this player's max score
+                wordle.scores[userId] = Math.max(wordle.scores[userId] ?? 0, score.total);
                 // Reply letting them know how many letter they've revealed (suppress notifications to reduce spam)
                 await messenger.reply(message, {
-                    content: progress ? `You've revealed ${progress} new letter${s(progress)}!` : 'Hmmmmm...',
+                    content: score.newGreens ? `You've revealed ${score.newGreens} new letter${s(score.newGreens)}!` : 'Hmmmmm...',
                     files: [new AttachmentBuilder(await WordleFocusGame.renderWordleState(puzzle)).setName('wordle.png')],
                     flags: MessageFlags.SuppressNotifications
                 });
             }
             await controller.dumpState();
         }
+    }
+
+    static getGuessScore(puzzle: WordlePuzzle, guess: string): { newGreens: number, newYellows: number, solve: boolean, mult: number, subtotal: number, total: number } {
+        const NUM_LETTERS = puzzle.solution.length;
+        // Count new greens
+        let newGreens = 0;
+        let newYellows = 0;
+        for (let i = 0; i < NUM_LETTERS; i++) {
+            const letter = guess[i];
+            const isGreen = puzzle.solution[i] === letter;
+            const isNewLetterInThisColumn = !puzzle.guesses.some(g => puzzle.solution[i] === g[i]);
+            // If it's a new green
+            if (isGreen && isNewLetterInThisColumn) {
+                newGreens++;
+            }
+            // If it's a new yellow
+            const isYellow = !isGreen && puzzle.solution.includes(letter);
+            const isNewLetter = !puzzle.guesses.some(g => g.text.includes(letter));
+            if (isYellow && isNewLetter) {
+                newYellows++;
+            }
+        }
+        const solve = guess === puzzle.solution;
+        const mult = Math.max(1, 4 - puzzle.guesses.length);
+        const subtotal = (newGreens * 3) + newYellows + (solve ? 5 : 0);
+        return {
+            newGreens,
+            newYellows,
+            solve,
+            mult,
+            subtotal,
+            total: subtotal * mult
+        };
     }
 
     static getProgressOfGuess(puzzle: WordlePuzzle, guess: string): number {
@@ -127,8 +161,8 @@ export class WordleFocusGame extends AbstractFocusHandler {
         const NUM_ROWS = NUM_GUESSES + (options ? 1 : 0);
         const TILE_SIZE = 48;
         const TILE_MARGIN = 4;
-        const WIDTH = NUM_COLUMNS * TILE_SIZE + (NUM_COLUMNS + 1) * TILE_MARGIN;
-        const HEIGHT = NUM_ROWS * TILE_SIZE + (NUM_ROWS + 1) * TILE_MARGIN;
+        const WIDTH = NUM_COLUMNS * TILE_SIZE + (NUM_COLUMNS + 3) * TILE_MARGIN;
+        const HEIGHT = NUM_ROWS * TILE_SIZE + NUM_ROWS * TILE_MARGIN;
         const c = canvas.createCanvas(WIDTH, HEIGHT);
         const context = c.getContext('2d');
 
@@ -182,35 +216,35 @@ export class WordleFocusGame extends AbstractFocusHandler {
 
         // Draw the guesses
         for (let i = 0; i < NUM_GUESSES; i++) {
-            const guess = puzzle.guesses[i];
+            const { text, userId, score } = puzzle.guesses[i];
+            const { newGreens, newYellows, solve, mult, subtotal, total } = score;
             const y = TILE_MARGIN + i * (TILE_SIZE + TILE_MARGIN);
-            const ownerId = puzzle.guessOwners[i];
             // Generally, there should only be one guess per player, but this handles players with multiple guesses just in case...
-            currentPlayerScores[ownerId] = (currentPlayerScores[ownerId] ?? 0) + 1;
+            currentPlayerScores[userId] = (currentPlayerScores[userId] ?? 0) + 1;
             // If this was the winning guess, set them as the winner
-            if (guess === puzzle.solution) {
-                winnerId = ownerId;
-                currentPlayerScores[ownerId]++;
+            if (text === puzzle.solution) {
+                winnerId = userId;
+                currentPlayerScores[userId]++;
             }
             // Determine the which solution letters remain and what quantities
             const remainingLetters: Record<string, number> = {};
             for (let j = 0; j < NUM_LETTERS; j++) {
                 const letter = puzzle.solution[j];
-                if (letter !== guess[j]) {
+                if (letter !== text[j]) {
                     remainingLetters[letter] = (remainingLetters[letter] ?? 0) + 1;
                 }
             }
             // Draw each guessed letter
             for (let j = 0; j < NUM_LETTERS; j++) {
-                const letter = guess[j];
+                const letter = text[j];
                 const x = TILE_MARGIN + j * (TILE_SIZE + TILE_MARGIN);
                 // Determine color
                 if (puzzle.solution[j] === letter) {
                     context.fillStyle = 'green';
                     // If this letter hasn't been claimed yet, claim it for this user
                     if (letterOwners[j] === null) {
-                        letterOwners[j] = ownerId;
-                        currentPlayerScores[ownerId]++;
+                        letterOwners[j] = userId;
+                        currentPlayerScores[userId]++;
                     }
                 } else if (remainingLetters[letter]) {
                     context.fillStyle = 'goldenrod';
@@ -235,20 +269,31 @@ export class WordleFocusGame extends AbstractFocusHandler {
                 context.strokeText(letter, x + horizontalMargin, y + verticalMargin + ascent);
             }
             // Render avatars on the side along each row
-            await drawAvatar(ownerId, NUM_LETTERS, i);
+            await drawAvatar(userId, NUM_LETTERS, i);
+            // Render score on the side
+            const scoreLabel = getTextLabel(`${subtotal} x ${mult} = ${total}`, {
+                width: TILE_SIZE * 2,
+                height: TILE_SIZE,
+                align: 'left',
+                style: 'red'
+            });
+            // TODO: Refactor with draw avatar util func
+            context.drawImage(scoreLabel,
+                TILE_MARGIN + (NUM_LETTERS + 1) * (TILE_SIZE + TILE_MARGIN),
+                TILE_MARGIN + (NUM_LETTERS + 1) * (TILE_SIZE + TILE_MARGIN));
         }
 
-        // Render avatars on the bottom for each column
-        for (let j = 0; j < NUM_LETTERS; j++) {
-            const letterOwnerId = letterOwners[j];
-            if (letterOwnerId) {
-                await drawAvatar(letterOwnerId, j, NUM_GUESSES);
-            }
-        }
-        // Render the winner's avatar in the corner
-        if (winnerId) {
-            await drawAvatar(winnerId, NUM_LETTERS, NUM_GUESSES);
-        }
+        // // Render avatars on the bottom for each column
+        // for (let j = 0; j < NUM_LETTERS; j++) {
+        //     const letterOwnerId = letterOwners[j];
+        //     if (letterOwnerId) {
+        //         await drawAvatar(letterOwnerId, j, NUM_GUESSES);
+        //     }
+        // }
+        // // Render the winner's avatar in the corner
+        // if (winnerId) {
+        //     await drawAvatar(winnerId, NUM_LETTERS, NUM_GUESSES);
+        // }
 
         return c.toBuffer();
     }
@@ -305,8 +350,7 @@ export class WordleFocusGame extends AbstractFocusHandler {
             // If a word was found, restart the puzzle and notify the channel
             wordle.puzzle = {
                 solution: nextPuzzleWords[0].toUpperCase(),
-                guesses: [],
-                guessOwners: []
+                guesses: []
             };
             await controller.dumpState();
             const someoneText = wordle.blacklistedUserId === undefined ? 'Someone' : `Someone other than **${state.getPlayerDisplayName(wordle.blacklistedUserId)}**`

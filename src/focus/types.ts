@@ -11,8 +11,18 @@ export interface Popcorn {
 
 export interface WordlePuzzle {
     readonly solution: string,
-    readonly guesses: string[],
-    readonly guessOwners: Snowflake[]
+    readonly guesses: {
+        text: string,
+        userId: Snowflake,
+        score: {
+            newGreens: number,
+            newYellows: number,
+            solve: boolean,
+            mult: number,
+            subtotal: number
+            total: number
+        }
+    }[]
 }
 
 export interface Wordle {
