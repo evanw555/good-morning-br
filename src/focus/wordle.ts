@@ -270,9 +270,10 @@ export class WordleFocusGame extends AbstractFocusHandler {
                 style: 'red'
             });
             // TODO: Refactor with draw avatar util func
+            context.globalAlpha = 1;
             context.drawImage(scoreLabel,
                 TILE_MARGIN + (NUM_LETTERS + 1) * (TILE_SIZE + TILE_MARGIN),
-                TILE_MARGIN + (NUM_LETTERS + 1) * (TILE_SIZE + TILE_MARGIN));
+                TILE_MARGIN + i * (TILE_SIZE + TILE_MARGIN));
         }
 
         // // Render avatars on the bottom for each column
