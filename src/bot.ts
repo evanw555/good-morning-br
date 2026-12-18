@@ -4956,6 +4956,10 @@ client.on('messageCreate', async (msg: OmitPartialGroupDMChannel<Message<boolean
                             days: newCombo.days
                         });
                         logger.log(`**${state.getPlayerDisplayName(newCombo.user)}** has set the max combo record with **${newCombo.days}** days!`);
+                        // Award this player a max combo prize (if more than just one day)
+                        if (newCombo.days > 1) {
+                            await awardPrize(userId, 'max-combo', `You just set this season's max combo at **${newCombo.days}** days`);
+                        }
                     }
                 }
 

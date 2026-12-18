@@ -131,7 +131,7 @@ export interface Combo {
 export type PrizeType = 'submissions1' | 'submissions1-tied'
     | 'submissions2' | 'submissions2-tied'
     | 'submissions3' | 'submissions3-tied'
-    | 'streak' | 'nightmare';
+    | 'streak' | 'max-combo' | 'nightmare';
 
 export interface PlayerState {
     displayName: string,

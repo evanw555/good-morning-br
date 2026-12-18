@@ -1114,6 +1114,7 @@ export default class MazeGame extends AbstractGame<MazeGameState> {
                 // For third place, award a random "good" item
                 return this.awardItem(userId, randChoice(...goodItems), intro);
             case 'streak':
+            case 'max-combo':
             case 'nightmare':
                 // Award a trap for streaks and nightmares
                 return this.awardItem(userId, 'trap', intro);
