@@ -2984,16 +2984,27 @@ export default class MazeGame extends AbstractGame<MazeGameState> {
                     let skipStepMessage = false;
                     this.addRenderLine(currentLocation, newLocation, player.invincible ? 'rainbow' : undefined);
                     // Handle situations where another user is standing in the way
+                    const blockingUsers = getSortedKeys(this.getPlayersAtLocation(newLocation), [
+                        // Process screens from invincible players first
+                        id => (this.state.players[id].invincible ? 0 : 1),
+                        // Process players who aren't stunned after than
+                        id => (this.isPlayerStunned(id) ? 1 : 0)
+                    ]);
                     // TODO: What if multiple players are standing in the way?? HANDLE ALL PLAYERS!
-                    const blockingUserId: Snowflake | undefined = this.getPlayersAtLocation(newLocation)[0];
+                    const blockingUserId: Snowflake | undefined = blockingUsers[0];
                     if (blockingUserId) {
                         const blockingUser = this.state.players[blockingUserId];
+                        // If this player is invincible and the other isn't, stun them and continue walking
                         if (player.invincible && !blockingUser.invincible) {
-                            // If this player is invincible and the other isn't, stun them and continue walking
                             knockOut(blockingUserId, { attackerId: userId, verb: 'trampled' });
                             skipStepMessage = true;
-                        } else {
-                            // Otherwise, handle the blocking user as normal
+                        }
+                        // If the other player is invincible and this one isn't, stun self
+                        else if (!player.invincible && blockingUser.invincible) {
+                            knockOut(userId, { attackerId: blockingUserId, verb: 'screened' });
+                        }
+                        // Otherwise, handle the blocking user as normal
+                        else {
                             bumpers[userId] = blockingUserId;
                             if (bumpers[blockingUserId] === userId) {
                                 // If the other user previously bumped into this user, then allow him to pass by
