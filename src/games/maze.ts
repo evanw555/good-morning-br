@@ -2507,6 +2507,10 @@ export default class MazeGame extends AbstractGame<MazeGameState> {
                 case 'pause':
                     addRenderLog('do nothing');
                     break;
+                case 'tollbooth':
+                    // TODO: add actual validation
+                    addRenderLog('place tollbooth');
+                    break;
                 default:
                     throw new Error(`\`${input}\` is an invalid action! DM me "help" for help`);
             }
