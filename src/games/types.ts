@@ -67,6 +67,12 @@ export interface MazeGameState extends AbstractGameState<'MAZE'> {
     /** Value of coins on each tile. */
     coinValues?: Record<string, number>,
     trapOwners: Record<string, Snowflake>,
+    /** Tollbooths on the map by location. */
+    // TODO: Refactor this and other placeables by having placed entities map
+    tollbooths?: Record<string, {
+        ownerId: Snowflake,
+        toll: number
+    }>,
     players: Record<Snowflake, MazePlayerState>,
     lines: MazeLine[],
     /**

@@ -1,7 +1,7 @@
 import canvas, { Canvas, CanvasRenderingContext2D, Image, createCanvas } from 'canvas';
 import { AttachmentBuilder, ButtonStyle, ComponentType, GuildMember, MessageFlags, Snowflake } from 'discord.js';
-import { getRankString, getNumberBetween, naturalJoin, randInt, shuffle, toLetterId, fromLetterId, AStarPathFinder, shuffleWithDependencies, toFixed, collapseRedundantStrings, chance, randChoice, findCycle, s, getSortedKeys, toMap } from 'evanw555.js';
-import { getTextLabel, resize, toCircle, withDropShadow, withOutline } from "node-canvas-utils";
+import { getRankString, getNumberBetween, naturalJoin, randInt, shuffle, toLetterId, fromLetterId, AStarPathFinder, shuffleWithDependencies, toFixed, collapseRedundantStrings, chance, randChoice, findCycle, s, getSortedKeys, toMap, isObjectEmpty } from 'evanw555.js';
+import { getTextLabel, resize, toCircle, withBorder, withDropShadow, withOutline } from "node-canvas-utils";
 import { DecisionProcessingResult, GamePlayerAddition, MessengerManifest, MessengerPayload, PrizeType } from "../types";
 import AbstractGame from "./abstract-game";
 import { MazeItemName, MazeLocation, MazeGameState, MazeLine, MazePlayerState } from './types';
@@ -474,6 +474,15 @@ export default class MazeGame extends AbstractGame<MazeGameState> {
             }
         }
 
+        // Draw tollbooths
+        for (const [locationString, tollbooth] of Object.entries(this.state.tollbooths ?? {})) {
+            const location = MazeGame.parseLocationString(locationString);
+            if (location) {
+                const tollLabel = withDropShadow(withBorder(this.getTileLabel(`-$${tollbooth.toll}`, `bold ${MazeGame.TILE_SIZE * .6}px sans-serif`, 'red'), { thickness: 2, style: 'red' }), { distance: 1 });
+                this.drawImageOnTile(context, tollLabel, location.r, location.c);
+            }
+        }
+
         // If showing player decision, show player's LOS
         if (options?.showPlayerDecision) {
             const playerLocation = this.getPlayerLocation(options.showPlayerDecision);
@@ -929,7 +938,8 @@ export default class MazeGame extends AbstractGame<MazeGameState> {
             context.drawImage(avatarImage, finalLocation.c * MazeGame.TILE_SIZE, finalLocation.r * MazeGame.TILE_SIZE, MazeGame.TILE_SIZE, MazeGame.TILE_SIZE);
         }
         // Show attempted "placement" actions
-        for (const decision of decisions.filter(d => d.startsWith('trap:') || d.startsWith('boulder:') || d.startsWith('coin:'))) {
+        // TODO: Remove all the or-statements, make this cleaner
+        for (const decision of decisions.filter(d => d.startsWith('trap:') || d.startsWith('boulder:') || d.startsWith('tollbooth:') || d.startsWith('coin:'))) {
             const [ action, locationString ] = decision.split(':');
             const location = MazeGame.parseLocationString(locationString);
             if (location) {
@@ -2420,6 +2430,7 @@ export default class MazeGame extends AbstractGame<MazeGameState> {
                     break;
                 case 'trap':
                 case 'boulder':
+                case 'tollbooth':
                 case 'coin':
                     if (!argLocation) {
                         if (arg) {
@@ -2506,10 +2517,6 @@ export default class MazeGame extends AbstractGame<MazeGameState> {
                     break;
                 case 'pause':
                     addRenderLog('do nothing');
-                    break;
-                case 'tollbooth':
-                    // TODO: add actual validation
-                    addRenderLog('place tollbooth');
                     break;
                 default:
                     throw new Error(`\`${input}\` is an invalid action! DM me "help" for help`);
@@ -2768,19 +2775,20 @@ export default class MazeGame extends AbstractGame<MazeGameState> {
             flushCollapsableStatements();
             summaryData.statements.push(s);
         };
-        const movePlayerTo = (userId: Snowflake, location: MazeLocation, options?: { preservePreviousLocation?: boolean }) => {
+        const movePlayerTo = (userId: Snowflake, location: MazeLocation, options?: { staticTrigger?: boolean }) => {
             const player = this.state.players[userId]
             // If the player is finished, no movement actions should be processed on them
             if (!player || player.finished) {
                 return;
             }
             // Update the player's previous location
-            if (!options?.preservePreviousLocation) {
+            if (!options?.staticTrigger) {
                 player.previousLocation = { r: player.r, c: player.c };
             }
             // Move the player
             player.r = location.r;
             player.c = location.c;
+            const locationString = MazeGame.getLocationString(player.r, player.c);
             // Check to see if the player has collected any coins
             if (this.isTileType(player.r, player.c, TileType.COIN)) {
                 const coinValue = this.getCoinValueAtLocation(player);
@@ -2788,7 +2796,7 @@ export default class MazeGame extends AbstractGame<MazeGameState> {
                 this.state.map[player.r][player.c] = TileType.EMPTY;
                 // Delete the coin value
                 if (this.state.coinValues) {
-                    delete this.state.coinValues[MazeGame.getLocationString(player.r, player.c)];
+                    delete this.state.coinValues[locationString];
                 }
                 // Award the user and notify
                 this.addPoints(userId, coinValue);
@@ -2804,13 +2812,29 @@ export default class MazeGame extends AbstractGame<MazeGameState> {
                 pushNonCollapsableStatement(`**${this.getName(userId)}** reached the goal for _${getRankString(this.state.winners.length)} place_`);
                 return;
             }
+            // Check if the player moved onto a tollbooth
+            if (!options?.staticTrigger && this.state.tollbooths && this.state.tollbooths[locationString]) {
+                const tollbooth = this.state.tollbooths[locationString];
+                // Have the player pay the toll
+                this.addPoints(userId, -tollbooth.toll);
+                this.addPoints(tollbooth.ownerId, tollbooth.toll);
+                pushNonCollapsableStatement(`**${this.getName(tollbooth.ownerId)}** collected a **$${tollbooth.toll}** toll from **${this.getName(userId)}**`);
+                // Decrement the toll
+                tollbooth.toll--;
+                // If the tollbooth is exhausted, delete it
+                if (tollbooth.toll <= 0) {
+                    delete this.state.tollbooths[locationString];
+                    if (isObjectEmpty(this.state.tollbooths)) {
+                        delete this.state.tollbooths;
+                    }
+                }
+            }
             // If this player's turn is already over...
             if (!this.hasPendingDecisions(userId)) {
                 // Handle hidden traps if not invincible
                 if (!player.invincible) {
                     let trapRevealed = false;
                     const trapOwnerId = this.getTrapOwner({ r: player.r, c: player.c });
-                    const locationString = MazeGame.getLocationString(player.r, player.c);
                     // Reveal the trap if it's hidden
                     if (this.getTileAtUser(userId) === TileType.HIDDEN_TRAP) {
                         this.state.map[player.r][player.c] = TileType.TRAP;
@@ -3358,10 +3382,41 @@ export default class MazeGame extends AbstractGame<MazeGameState> {
                         return true;
                     },
                     // TODO: Finish this
-                    blueshell: () => { return true; },
-                    dynamite: () => { return true; },
-                    tollbooth: () => { return true; },
-                    leap: () => { return true; },
+                    blueshell: () => {
+                        pushNonCollapsableStatement(`**${player.displayName}** placed a tollbooth but nothing happened, as this feature hasn't been implemented yet`);
+                        return true;
+                    },
+                    // TODO: Finish this
+                    dynamite: () => {
+                        pushNonCollapsableStatement(`**${player.displayName}** placed dynamite but nothing happened, as this feature hasn't been implemented yet`);
+                        return true;
+                    },
+                    tollbooth: (arg) => {
+                        const targetLocation = MazeGame.parseLocationString(arg);
+                        // Emergency fallback (this shouldn't happen)
+                        if (!targetLocation) {
+                            player.stuns = 1;
+                            endTurn = true;
+                            pushNonCollapsableStatement(`**${player.displayName}** tried to place a tollbooth but the project failed to take off`);
+                            return false;
+                        }
+                        // Otherwise, place the boulder
+                        if (this.state.tollbooths === undefined) {
+                            this.state.tollbooths = {};
+                        }
+                        this.state.tollbooths[MazeGame.getLocationString(targetLocation.r, targetLocation.c)] = {
+                            ownerId: userId,
+                            toll: 5
+                        };
+                        this.consumePlayerItem(userId, 'tollbooth');
+                        pushNonCollapsableStatement(`**${player.displayName}** placed a tollbooth at **${MazeGame.getLocationString(targetLocation.r, targetLocation.c)}**`);
+                        return true;
+                    },
+                    // TODO: Finish this
+                    leap: () => {
+                        pushNonCollapsableStatement(`**${player.displayName}** leaped but nothing happened, as this feature hasn't been implemented yet`);
+                        return true;
+                    },
                 };
 
                 if (this.isPlayerStunned(userId)) {
@@ -3421,7 +3476,7 @@ export default class MazeGame extends AbstractGame<MazeGameState> {
                     }
                     // Hack to handle end-of-turn movement triggers e.g. traps
                     // (since decisions aren't consumed until after the action is processed, so the final step didn't trigger this)
-                    movePlayerTo(userId, player, { preservePreviousLocation: true });
+                    movePlayerTo(userId, player, { staticTrigger: true });
                 }
             } else {
                 // Emergency fallback just in case the player has an empty decision list
