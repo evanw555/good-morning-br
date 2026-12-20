@@ -2775,6 +2775,46 @@ export default class MazeGame extends AbstractGame<MazeGameState> {
             flushCollapsableStatements();
             summaryData.statements.push(s);
         };
+        const knockOut = (userId: Snowflake, options?: { attackerId?: Snowflake, verb?: string, dropCoins?: boolean }) => {
+            const verb = options?.verb ?? 'knocked out';
+            // If the player is already stunned or invincible, abort
+            const player = this.state.players[userId];
+            if (this.isPlayerStunned(userId) || player.invincible) {
+                return;
+            }
+            // Stun the player
+            player.stuns = 3;
+            // If there's an attacker, steal coins
+            const attackerId = options?.attackerId;
+            if (attackerId) {
+                const pointsStolen = Math.max(1, Math.ceil(this.getPoints(userId) * 0.1));
+                this.addPoints(userId, -pointsStolen);
+                this.addPoints(attackerId, pointsStolen);
+                pushNonCollapsableStatement(`**${this.getName(attackerId)}** ${verb} **${this.getName(userId)}** (stealing **$${pointsStolen}**)`);
+            } else {
+                pushNonCollapsableStatement(`**${this.getName(userId)}** was ${verb}`);
+            }
+            // Shake coins onto the floor, if specified
+            if (options?.dropCoins) {
+                const player = this.state.players[userId];
+                // Get a random number of coins to spawn limited by (1) the number of possible locations, and (2) the other player's points
+                const possibleLocations = this.getAdjacentLocations(player).filter(l => this.isVacant(l));
+                const maxNumCoins = Math.min(possibleLocations.length, Math.floor(this.getPoints(userId)));
+                // TODO: Is it OP to keep this at max? Uncomment the RNG if so
+                const numCoins = maxNumCoins; // randInt(0, 1 + maxNumCoins);
+                if (numCoins > 0) {
+                    // Place coins onto a random selection of those locations
+                    shuffle(possibleLocations);
+                    const coinSpawnLocations = possibleLocations.slice(0, numCoins);
+                    for (const location of coinSpawnLocations) {
+                        this.placeCoinAtLocation(location, 1);
+                    }
+                    // Deduct points from the other player
+                    this.addPoints(userId, -numCoins);
+                    pushNonCollapsableStatement(`**$${numCoins}** fell from **${player.displayName}'s** pockets onto the floor`);
+                }
+            }
+        };
         const movePlayerTo = (userId: Snowflake, location: MazeLocation, options?: { staticTrigger?: boolean }) => {
             const player = this.state.players[userId]
             // If the player is finished, no movement actions should be processed on them
@@ -2950,9 +2990,8 @@ export default class MazeGame extends AbstractGame<MazeGameState> {
                         const blockingUser = this.state.players[blockingUserId];
                         if (player.invincible && !blockingUser.invincible) {
                             // If this player is invincible and the other isn't, stun them and continue walking
-                            blockingUser.stuns = 3;
+                            knockOut(blockingUserId, { attackerId: userId, verb: 'trampled' });
                             skipStepMessage = true;
-                            pushNonCollapsableStatement(`**${player.displayName}** trampled **${blockingUser.displayName}**`);
                         } else {
                             // Otherwise, handle the blocking user as normal
                             bumpers[userId] = blockingUserId;
@@ -3116,26 +3155,7 @@ export default class MazeGame extends AbstractGame<MazeGameState> {
                                 if (otherPlayer.invincible) {
                                     pushNonCollapsableStatement(`**${player.displayName}** threw fists at the invincible **${otherPlayer.displayName}** to no avail`);
                                 } else if (chance(odds)) {
-                                    // Stun the other player
-                                    otherPlayer.stuns = 3;
-                                    // Get a random number of coins to spawn limited by (1) the number of possible locations, and (2) the other player's points
-                                    const possibleLocations = this.getAdjacentLocations(otherPlayer).filter(l => this.isVacant(l));
-                                    const maxNumCoins = Math.min(possibleLocations.length, Math.floor(this.getPoints(otherPlayerId)));
-                                    // TODO: Is it OP to keep this at max? Uncomment the RNG if so
-                                    const numCoins = maxNumCoins; // randInt(0, 1 + maxNumCoins);
-                                    if (numCoins > 0) {
-                                        // Place coins onto a random selection of those locations
-                                        shuffle(possibleLocations);
-                                        const coinSpawnLocations = possibleLocations.slice(0, numCoins);
-                                        for (const location of coinSpawnLocations) {
-                                            this.placeCoinAtLocation(location, 1);
-                                        }
-                                        // Deduct points from the other player
-                                        this.addPoints(otherPlayerId, -numCoins);
-                                        pushNonCollapsableStatement(`**${player.displayName}** knocked out **${otherPlayer.displayName}** (shaking **$${numCoins}** from his pockets onto the floor)`);
-                                    } else {
-                                        pushNonCollapsableStatement(`**${player.displayName}** knocked out **${otherPlayer.displayName}**`);
-                                    }
+                                    knockOut(otherPlayerId, { attackerId: userId });
                                 } else {
                                     pushNonCollapsableStatement(`**${player.displayName}** tried to punch **${otherPlayer.displayName}** and missed`);
                                 }
@@ -3291,43 +3311,60 @@ export default class MazeGame extends AbstractGame<MazeGameState> {
                         const previousLocation = { r: player.r, c: player.c };
                         const direction = MazeGame.getDirectionTo({ r: player.r, c: player.c }, argLocation);
                         const intermediateLocations = this.getLocationsBetween({ r: player.r, c: player.c }, argLocation);
+                        // Determine which locations are actually charged through
+                        const chargeLocations: MazeLocation[] = [];
+                        for (const location of intermediateLocations) {
+                            if (!this.isWalkable(location.r, location.c)) {
+                                break;
+                            }
+                            chargeLocations.push(location);
+                        }
+                        // If none of these locations are walkable, knock the player out and abort
+                        if (chargeLocations.length === 0) {
+                            player.stuns = 1;
+                            endTurn = true;
+                            pushNonCollapsableStatement(`**${player.displayName}** tried to charge while stuck in my walls`);
+                            return false;
+                        }
+                        // Consume the item
                         this.consumePlayerItem(userId, 'charge');
-                        const trampledPlayers: Snowflake[] = [];
-                        let spacesMoved = 0;
-                        const getChargeText = (slammedIntoWall: boolean): string => {
-                            let text = `**${player.displayName}** charged like a ${slammedIntoWall ? 'dumbass' : 'madman'} **${spacesMoved}** space${s(spacesMoved)} ${direction}ward`;
+                        // const trampledPlayers: Snowflake[] = [];
+                        const getChargeText = (spaces: number, slammedIntoWall: boolean): string => {
+                            let text = `**${player.displayName}** charged like a ${slammedIntoWall ? 'dumbass' : 'madman'} **${spaces}** space${s(spaces)} ${direction}ward`;
                             if (slammedIntoWall) {
                                 text += ' (slamming into a wall and knocking himself out)';
                             }
-                            if (trampledPlayers.length > 0) {
-                                text += `, trampling ${this.getJoinedNames(trampledPlayers)}`;
-                            }
+                            // TODO: The knock out util function prints this already, is there a way to condense this?
+                            // if (trampledPlayers.length > 0) {
+                            //     text += `, trampling ${this.getJoinedNames(trampledPlayers)}`;
+                            // }
                             return text;
                         };
-                        for (const intermediateLocation of intermediateLocations) {
-                            // If this location isn't walkable, knock the player out and end the charge
-                            if (!this.isWalkable(intermediateLocation.r, intermediateLocation.c)) {
-                                this.addRenderLine(previousLocation, { r: player.r, c: player.c }, 'red');
-                                pushNonCollapsableStatement(getChargeText(true));
-                                player.stuns = 1;
-                                endTurn = true;
-                                return true;
-                            }
-                            // Trample all other players in this location
-                            const playersAtLocation = this.getPlayersAtLocation({ r: player.r, c: player.c });
-                            for (const otherPlayerId of playersAtLocation) {
-                                if (otherPlayerId !== userId) {
-                                    const otherPlayer = this.state.players[otherPlayerId];
-                                    otherPlayer.stuns = 3;
-                                    trampledPlayers.push(otherPlayerId);
-                                }
-                            }
-                            // Move to the new location
-                            movePlayerTo(userId, intermediateLocation);
-                            spacesMoved++;
+                        // Move the player to the destination location
+                        const spacesMoved = chargeLocations.length - 1;
+                        const stoppedEarly = intermediateLocations.length !== chargeLocations.length;
+                        pushNonCollapsableStatement(getChargeText(spacesMoved, stoppedEarly));
+                        // We do each move individually to trigger moves at each tile (e.g. collecting coins)
+                        for (const location of chargeLocations) {
+                            movePlayerTo(userId, location);
                         }
                         this.addRenderLine(previousLocation, { r: player.r, c: player.c }, 'red');
-                        pushNonCollapsableStatement(getChargeText(false));
+                        // TODO: Temp hack to ensure the previous location is accurate
+                        player.previousLocation = previousLocation;
+                        // Knock the player out if they stopped early
+                        if (stoppedEarly) {
+                            player.stuns = 1;
+                            endTurn = true;
+                        }
+                        // Trample all other players in this path
+                        const trampledPlayers: Snowflake[] = [];
+                        for (const location of chargeLocations) {
+                            trampledPlayers.push(...this.getPlayersAtLocation(location).filter(id => id !== userId));
+                        }
+                        // TODO: Allow bulk-KO in the util function so that the messages can be condensed
+                        for (const otherPlayerId of trampledPlayers) {
+                            knockOut(otherPlayerId, { attackerId: userId, verb: 'trampled' });
+                        }
                         return true;
                     },
                     blink: (arg) => {
@@ -3373,9 +3410,7 @@ export default class MazeGame extends AbstractGame<MazeGameState> {
                             if (otherPlayerId !== userId) {
                                 const otherPlayer = this.state.players[otherPlayerId];
                                 if (!otherPlayer.invincible) {
-                                    otherPlayer.stuns = 3;
-                                    // TODO: Also drop their coins
-                                    pushNonCollapsableStatement(`telefragged **${otherPlayer.displayName}**`);
+                                    knockOut(otherPlayerId, { attackerId: userId, verb: 'telefragged' });
                                 }
                             }
                         }
