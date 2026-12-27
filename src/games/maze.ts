@@ -3583,6 +3583,8 @@ export default class MazeGame extends AbstractGame<MazeGameState> {
         const continueImmediately: boolean = continueProcessing
             // ...if 3 or fewer players were processed
             && numPlayersProcessed <= 3
+            // ...if there's no dynamite in play
+            && isObjectEmpty(this.state.dynamite ?? {})
             // ...if the summary text only has one statement which is for player(s) taking a step
             && summaryData.statements.length === 1
             && summaryData.statements[0].includes('took a step')
