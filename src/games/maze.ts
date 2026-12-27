@@ -1,7 +1,7 @@
 import canvas, { Canvas, CanvasRenderingContext2D, Image, createCanvas } from 'canvas';
 import { AttachmentBuilder, ButtonStyle, ComponentType, GuildMember, MessageFlags, Snowflake } from 'discord.js';
 import { getRankString, getNumberBetween, naturalJoin, randInt, shuffle, toLetterId, fromLetterId, AStarPathFinder, shuffleWithDependencies, toFixed, collapseRedundantStrings, chance, randChoice, findCycle, s, getSortedKeys, toMap, isObjectEmpty } from 'evanw555.js';
-import { getTextLabel, resize, toCircle, withBorder, withDropShadow, withOutline } from "node-canvas-utils";
+import { getTextLabel, joinCanvasesHorizontal, rectangle, resize, superimpose, toCircle, withBackground, withBorder, withDropShadow, withOutline } from "node-canvas-utils";
 import { DecisionProcessingResult, GamePlayerAddition, MessengerManifest, MessengerPayload, PrizeType } from "../types";
 import AbstractGame from "./abstract-game";
 import { MazeItemName, MazeLocation, MazeGameState, MazeLine, MazePlayerState } from './types';
@@ -483,6 +483,21 @@ export default class MazeGame extends AbstractGame<MazeGameState> {
             }
         }
 
+        // Draw dynamite
+        for (const [locationString, dynamite] of Object.entries(this.state.dynamite ?? {})) {
+            const location = MazeGame.parseLocationString(locationString);
+            if (location) {
+                // TODO: Use actual dynamite sprite
+                // const dynamiteImage = resize(await imageLoader.loadImage('assets/maze/fire.png'), { height: MazeGame.TILE_SIZE });
+                const ttlLabel = this.getTileLabel(dynamite.ttl.toString(), `bold ${MazeGame.TILE_SIZE * .9}px sans-serif`, 'lime');
+                // const superimposed = withDropShadow(superimpose([dynamiteImage, ttlLabel]), { distance: 1 });
+                const stick = withOutline(rectangle({ width: MazeGame.TILE_SIZE / 6, height: MazeGame.TILE_SIZE, fillStyle: 'red' }), { expandCanvas: true, style: 'black', thickness: 2 });
+                const sticks = joinCanvasesHorizontal([stick, stick, stick, stick, stick]);
+                const superimposed = superimpose([sticks, withOutline(ttlLabel, { expandCanvas: true, style: 'black', thickness: 3 })]);
+                this.drawImageAroundTile(context, superimposed, location.r, location.c);
+            }
+        }
+
         // If showing player decision, show player's LOS
         if (options?.showPlayerDecision) {
             const playerLocation = this.getPlayerLocation(options.showPlayerDecision);
@@ -939,7 +954,7 @@ export default class MazeGame extends AbstractGame<MazeGameState> {
         }
         // Show attempted "placement" actions
         // TODO: Remove all the or-statements, make this cleaner
-        for (const decision of decisions.filter(d => d.startsWith('trap:') || d.startsWith('boulder:') || d.startsWith('tollbooth:') || d.startsWith('coin:'))) {
+        for (const decision of decisions.filter(d => d.startsWith('trap:') || d.startsWith('boulder:') || d.startsWith('dynamite:') || d.startsWith('tollbooth:') || d.startsWith('coin:'))) {
             const [ action, locationString ] = decision.split(':');
             const location = MazeGame.parseLocationString(locationString);
             if (location) {
@@ -2430,6 +2445,7 @@ export default class MazeGame extends AbstractGame<MazeGameState> {
                     break;
                 case 'trap':
                 case 'boulder':
+                case 'dynamite':
                 case 'tollbooth':
                 case 'coin':
                     if (!argLocation) {
@@ -2747,6 +2763,13 @@ export default class MazeGame extends AbstractGame<MazeGameState> {
                 }
             }
         }
+        // Tick down all dynamite
+        if (this.state.dynamite) {
+            for (const dynamite of Object.values(this.state.dynamite)) {
+                dynamite.ttl--;
+            }
+        }
+        // Advance action counter and prepare to process all player decisions
         this.state.action++;
         const summaryData = {
             consecutiveStepUsers: [] as Snowflake[],
@@ -3432,9 +3455,26 @@ export default class MazeGame extends AbstractGame<MazeGameState> {
                         pushNonCollapsableStatement(`**${player.displayName}** placed a tollbooth but nothing happened, as this feature hasn't been implemented yet`);
                         return true;
                     },
-                    // TODO: Finish this
-                    dynamite: () => {
-                        pushNonCollapsableStatement(`**${player.displayName}** placed dynamite but nothing happened, as this feature hasn't been implemented yet`);
+                    dynamite: (arg) => {
+                        const targetLocation = MazeGame.parseLocationString(arg);
+                        // Emergency fallback (this shouldn't happen)
+                        if (!targetLocation) {
+                            player.stuns = 1;
+                            endTurn = true;
+                            pushNonCollapsableStatement(`**${player.displayName}** tried to place dynamite but forgot the fuse at home`);
+                            return false;
+                        }
+                        // Otherwise, place the dynamite
+                        if (this.state.dynamite === undefined) {
+                            this.state.dynamite = {};
+                        }
+                        const ttl = 20;
+                        this.state.dynamite[MazeGame.getLocationString(targetLocation.r, targetLocation.c)] = {
+                            ownerId: userId,
+                            ttl
+                        };
+                        this.consumePlayerItem(userId, 'dynamite');
+                        pushNonCollapsableStatement(`**${player.displayName}** placed dynamite at **${MazeGame.getLocationString(targetLocation.r, targetLocation.c)}** (**${ttl}** tick${s(ttl)} till detonation)`);
                         return true;
                     },
                     tollbooth: (arg) => {

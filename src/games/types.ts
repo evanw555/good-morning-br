@@ -73,6 +73,12 @@ export interface MazeGameState extends AbstractGameState<'MAZE'> {
         ownerId: Snowflake,
         toll: number
     }>,
+    /** Dynamite on the map by location. */
+    dynamite?: Record<string, {
+        ownerId: Snowflake,
+        /** Number of actions until detonation. */
+        ttl: number
+    }>,
     players: Record<Snowflake, MazePlayerState>,
     lines: MazeLine[],
     /**
