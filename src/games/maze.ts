@@ -3584,6 +3584,7 @@ export default class MazeGame extends AbstractGame<MazeGameState> {
             // ...if 3 or fewer players were processed
             && numPlayersProcessed <= 3
             // ...if there's no dynamite in play
+            // TODO: Maybe only do this if there's any dynamite about to blow?
             && isObjectEmpty(this.state.dynamite ?? {})
             // ...if the summary text only has one statement which is for player(s) taking a step
             && summaryData.statements.length === 1
@@ -3632,7 +3633,7 @@ export default class MazeGame extends AbstractGame<MazeGameState> {
             const sanitizedText = text.toLowerCase().trim();
             if (sanitizedText.startsWith('claim')) {
                 const claimedItem = sanitizedText.replace('claim', '').trim();
-                if (VALID_ITEMS.has(claimedItem)) {
+                if (player.itemOffers.includes(claimedItem as MazeItemName)) {
                     // Clear offers and award the claimed item
                     delete player.itemOffers;
                     return this.awardItem(userId, claimedItem as MazeItemName, 'Nice choice');
